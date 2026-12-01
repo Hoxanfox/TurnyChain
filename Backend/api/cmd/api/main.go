@@ -45,6 +45,9 @@ func main() {
 	if err := applyCashRegisterMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de caja: %v", err)
 	}
+	if err := applyOrderTimestampTriggerMigration(db); err != nil {
+		log.Fatalf("Error aplicando trigger de updated_at de órdenes: %v", err)
+	}
 	if err := applyOrderSchemaMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de órdenes: %v", err)
 	}
@@ -56,6 +59,9 @@ func main() {
 	}
 	if err := applyOrderPaymentsMigration(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de order_payments: %v", err)
+	}
+	if err := applyOrderUpdatedAtRepairMigration(db); err != nil {
+		log.Fatalf("Error aplicando reparación de updated_at de órdenes: %v", err)
 	}
 	if err := applyEmployeeAttendanceMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de asistencia: %v", err)
@@ -320,6 +326,137 @@ func applyOrderPaymentsMigration(db *sql.DB) error {
 	}
 
 	log.Println("Migraciones de pagos divididos verificadas: order_payments")
+	return nil
+}
+
+// applyOrderTimestampTriggerMigration define/reemplaza el trigger set_timestamp
+// de orders (se aplica ANTES que las demás migraciones de órdenes para que
+// ninguna de ellas mueva updated_at por error):
+//
+//   - Si cambia una columna comercial/operativa (estado, total, mesa, mesero,
+//     pago, edición, etc.) → updated_at = NOW().
+//   - Si solo cambian columnas técnicas (notarización blockchain e impresión
+//     de cocina) → se conserva OLD.updated_at.
+//
+// Así, notarizar, fallar un intento o reimprimir una comanda vieja nunca la
+// convierte en "venta de hoy" en los reportes del gerente ni en el cierre de
+// caja, y tampoco reinicia la hora de gracia de notarización.
+func applyOrderTimestampTriggerMigration(db *sql.DB) error {
+	statements := []string{
+		`CREATE OR REPLACE FUNCTION trigger_set_timestamp()
+		RETURNS TRIGGER AS $$
+		DECLARE
+		  old_json jsonb;
+		  new_json jsonb;
+		  col text;
+		  technical_columns text[] := ARRAY[
+		    'updated_at',
+		    'blockchain_tx_hash', 'blockchain_attempts', 'blockchain_last_error',
+		    'blockchain_last_attempt_at',
+		    'print_status', 'print_attempts', 'last_print_error', 'printed_at',
+		    'last_print_attempt_at'
+		  ];
+		BEGIN
+		  old_json := to_jsonb(OLD);
+		  new_json := to_jsonb(NEW);
+
+		  -- Si el UPDATE fija updated_at explícitamente (migraciones/reparaciones), respetarlo.
+		  IF (old_json ->> 'updated_at') IS DISTINCT FROM (new_json ->> 'updated_at') THEN
+		    RETURN NEW;
+		  END IF;
+
+		  -- ¿Cambió alguna columna no técnica (comercial/operativa)?
+		  FOR col IN SELECT k FROM jsonb_object_keys(old_json) AS t(k) LOOP
+		    IF NOT (col = ANY(technical_columns))
+		       AND (old_json ->> col) IS DISTINCT FROM (new_json ->> col) THEN
+		      NEW.updated_at = NOW();
+		      RETURN NEW;
+		    END IF;
+		  END LOOP;
+
+		  -- Solo cambiaron columnas técnicas: conservar la fecha de venta original.
+		  NEW.updated_at = OLD.updated_at;
+		  RETURN NEW;
+		END;
+		$$ LANGUAGE plpgsql`,
+		`DO $$
+		BEGIN
+		  IF NOT EXISTS (
+		    SELECT 1 FROM pg_trigger
+		    WHERE tgrelid = 'orders'::regclass
+		      AND tgname = 'set_timestamp'
+		      AND NOT tgisinternal
+		  ) THEN
+		    EXECUTE 'CREATE TRIGGER set_timestamp BEFORE UPDATE ON orders FOR EACH ROW EXECUTE PROCEDURE trigger_set_timestamp()';
+		  END IF;
+		END $$`,
+	}
+
+	for _, stmt := range statements {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+
+	log.Println("Trigger de updated_at de orders verificado (no se mueve con notarización/impresión)")
+	return nil
+}
+
+// applyOrderUpdatedAtRepairMigration repara las órdenes cuyo updated_at quedó
+// desplazado por la versión anterior del trigger al notarizar o reimprimir
+// comandas viejas. Es idempotente y distingue corrupción técnica de pagos
+// legítimos tardíos:
+//
+//   - (1) Con pagos en order_payments: si updated_at quedó más de 5 minutos
+//     después del último pago registrado (MAX(order_payments.created_at)),
+//     se restaura a la fecha exacta de ese último pago.
+//   - (2) Sin filas en order_payments: solo se restaura a created_at si la
+//     orden fue tocada en otro día Y presenta evidencia de actualización
+//     técnica tardía (notarización/intentos de blockchain o reimpresión en un
+//     día posterior a created_at, o desfase > 18 horas).
+func applyOrderUpdatedAtRepairMigration(db *sql.DB) error {
+	statements := []string{
+		`UPDATE orders o
+		 SET updated_at = pago.last_payment
+		 FROM (
+		   SELECT order_id, MAX(created_at) AS last_payment
+		   FROM order_payments
+		   GROUP BY order_id
+		 ) pago
+		 WHERE o.id = pago.order_id
+		   AND o.status = 'pagado'
+		   AND (o.updated_at AT TIME ZONE 'America/Bogota')::date
+		       > (pago.last_payment AT TIME ZONE 'America/Bogota')::date
+		   AND o.updated_at > pago.last_payment + INTERVAL '5 minutes'`,
+		`UPDATE orders o
+		 SET updated_at = o.created_at
+		 WHERE o.status = 'pagado'
+		   AND NOT EXISTS (SELECT 1 FROM order_payments p WHERE p.order_id = o.id)
+		   AND (o.updated_at AT TIME ZONE 'America/Bogota')::date
+		       > (o.created_at AT TIME ZONE 'America/Bogota')::date
+		   AND (
+		     o.blockchain_tx_hash IS NOT NULL
+		     OR COALESCE(o.blockchain_attempts, 0) > 0
+		     OR o.blockchain_last_attempt_at IS NOT NULL
+		     OR (o.last_print_attempt_at IS NOT NULL
+		         AND (o.last_print_attempt_at AT TIME ZONE 'America/Bogota')::date
+		             > (o.created_at AT TIME ZONE 'America/Bogota')::date)
+		     OR o.updated_at > o.created_at + INTERVAL '18 hours'
+		   )`,
+	}
+
+	repaired := int64(0)
+	for _, stmt := range statements {
+		res, err := db.Exec(stmt)
+		if err != nil {
+			return err
+		}
+		if n, nErr := res.RowsAffected(); nErr == nil {
+			repaired += n
+		}
+	}
+
+	log.Printf("Reparación de fechas de venta (orders.updated_at): %d orden(es) restaurada(s)", repaired)
 	return nil
 }
 

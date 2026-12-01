@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
@@ -509,10 +510,100 @@ func (s *backupService) getAccompanimentIDsByMenuItem() (map[uuid.UUID][]uuid.UU
 // Respaldo y recuperación de comandas desde Blockchain
 // ============================================================
 
-const blockchainScanPageSize = uint64(5000)
+// blockchainRpcMaxBlockSpan es el rango máximo de bloques por llamada a eth_getLogs.
+// Los nodos RPC gratuitos (Alchemy/QuickNode/Infura, etc.) rechazan rangos mayores a
+// ~10 bloques, así que paginamos en ventanas de 10 bloques inclusivos.
+const (
+	blockchainRpcMaxBlockSpan = uint64(10)
+	// Si el usuario no especifica from_block, solo escaneamos los últimos 100 bloques
+	// (10 peticiones de 10 bloques) y complementamos con los tx_hash de la BD local.
+	blockchainDefaultLookbackBlocks = uint64(100)
+	// Tope de seguridad de bloques a escanear en una sola petición HTTP para no
+	// saturar el RPC ni dejar el request colgado.
+	blockchainMaxTotalBlocksPerScan = uint64(1000)
+	// Máximo de receipts a leer por consulta (los hashes registrados en la BD que
+	// no estaban dentro del rango escaneado). Se leen los más recientes primero.
+	blockchainKnownTxMaxFetch = 200
+	// Lecturas de receipts en paralelo: una BD con miles de órdenes notarizadas
+	// no debe tardar minutos en armar el preview.
+	blockchainKnownTxConcurrency = 8
+)
 
-// PreviewBlockchainOrders escanea los eventos InvoiceSecured del contrato por bloques
-// paginados, desencripta cada factura, valida su integridad y las compara contra la BD local.
+// isBlockRangeLimitError detecta cuando el nodo RPC rechaza eth_getLogs por
+// rango de bloques excesivo (mensaje típico: "block range is too large",
+// "up to a 10 block range", "max results", etc.).
+func isBlockRangeLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "block range") ||
+		strings.Contains(msg, "range is too large") ||
+		strings.Contains(msg, "10 block") ||
+		strings.Contains(msg, "max results") ||
+		strings.Contains(msg, "query returned more than") ||
+		strings.Contains(msg, "too many results")
+}
+
+// getKnownBlockchainTxHashes obtiene los blockchain_tx_hash registrados en la BD
+// local, del más reciente al más antiguo. limit <= 0 significa sin límite.
+// Devuelve también el total de hashes existentes para poder reportar cuántos
+// quedaron fuera del tope.
+func (s *backupService) getKnownBlockchainTxHashes(limit int) ([]string, int, error) {
+	var total int
+	if err := s.db.QueryRow(`
+		SELECT COUNT(DISTINCT TRIM(blockchain_tx_hash))
+		FROM orders
+		WHERE blockchain_tx_hash IS NOT NULL AND TRIM(blockchain_tx_hash) <> ''`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	if total == 0 {
+		return []string{}, 0, nil
+	}
+
+	query := `
+		SELECT TRIM(blockchain_tx_hash)
+		FROM orders
+		WHERE blockchain_tx_hash IS NOT NULL AND TRIM(blockchain_tx_hash) <> ''
+		GROUP BY 1
+		ORDER BY MAX(updated_at) DESC`
+	args := []interface{}{}
+	if limit > 0 {
+		query += ` LIMIT $1::int`
+		args = append(args, limit)
+	}
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	hashes := make([]string, 0)
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, 0, err
+		}
+		hashes = append(hashes, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return hashes, total, nil
+}
+
+// PreviewBlockchainOrders obtiene las comandas notarizadas combinando dos fuentes:
+//
+//  1) Escaneo por bloques en ventanas de máximo 10 bloques (compatible con RPC
+//     gratuitos que limitan eth_getLogs). Si el RPC aún rechaza el rango, se
+//     reduce la ventana a la mitad automáticamente (hasta 1 bloque).
+//  2) Lectura directa por eth_getTransactionReceipt de los blockchain_tx_hash
+//     guardados en la BD local, que no sufre el límite de rango de bloques y
+//     permite recuperar comandas notarizadas en bloques antiguos.
+//
+// Se deduplica por tx_hash y se respeta el rango [from_block, to_block] si el
+// usuario lo indicó explícitamente.
 func (s *backupService) PreviewBlockchainOrders(fromBlock, toBlock *uint64) (*domain.BlockchainOrdersBackup, error) {
 	if s.blockchain == nil {
 		return nil, errors.New("servicio de blockchain no disponible (falta configurar RPC, wallet o contrato)")
@@ -525,31 +616,124 @@ func (s *backupService) PreviewBlockchainOrders(fromBlock, toBlock *uint64) (*do
 		return nil, fmt.Errorf("no se pudo leer el último bloque de la red: %w", err)
 	}
 
-	start := uint64(0)
-	if fromBlock != nil {
-		start = *fromBlock
-	}
 	end := latest
 	if toBlock != nil && *toBlock < latest {
 		end = *toBlock
 	}
+
+	var start uint64
+	if fromBlock != nil {
+		start = *fromBlock
+	} else if end > blockchainDefaultLookbackBlocks {
+		// Por defecto: últimos 100 bloques (10 llamadas de 10 bloques).
+		start = end - blockchainDefaultLookbackBlocks + 1
+	} else {
+		start = 0
+	}
+
 	if start > end {
 		return nil, errors.New("el bloque inicial es mayor al bloque final")
 	}
 
+	// Con un tope de 1000 bloques por consulta se hacen como máximo 100 llamadas
+	// al RPC; más allá de eso, el usuario debe acotar el rango explícitamente.
+	if end-start+1 > blockchainMaxTotalBlocksPerScan {
+		return nil, fmt.Errorf(
+			"el rango solicitado (%d bloques, de %d a %d) supera el máximo permitido por consulta (%d bloques) por el límite de 10 bloques por petición del nodo RPC. Acota el rango de bloques",
+			end-start+1, start, end, blockchainMaxTotalBlocksPerScan,
+		)
+	}
+
+	seenTx := make(map[string]bool)
 	all := make([]domain.NotarizedBlockchainLog, 0)
+
+	// 1) Escaneo por bloques en ventanas de máximo 10 bloques (adaptativo).
+	step := blockchainRpcMaxBlockSpan
 	for cursor := start; cursor <= end; {
-		pageEnd := cursor + blockchainScanPageSize - 1
+		pageEnd := cursor + step - 1
 		if pageEnd > end {
 			pageEnd = end
 		}
-		logs, pageErr := s.blockchain.FetchNotarizedInvoices(new(big.Int).SetUint64(cursor), new(big.Int).SetUint64(pageEnd))
+
+		logs, pageErr := s.blockchain.FetchNotarizedInvoices(
+			new(big.Int).SetUint64(cursor),
+			new(big.Int).SetUint64(pageEnd),
+		)
 		if pageErr != nil {
+			// Si el RPC rechaza el tamaño del rango y aún podemos reducirlo,
+			// probamos con la mitad de la ventana.
+			if isBlockRangeLimitError(pageErr) && step > 1 {
+				step = step / 2
+				continue
+			}
 			return nil, fmt.Errorf("error leyendo bloques %d-%d: %w", cursor, pageEnd, pageErr)
 		}
-		all = append(all, logs...)
+
+		for _, entry := range logs {
+			key := strings.ToLower(entry.TxHash)
+			if !seenTx[key] {
+				seenTx[key] = true
+				all = append(all, entry)
+			}
+		}
 		cursor = pageEnd + 1
 	}
+
+	// 2) Complementar con los tx_hash conocidos en la BD local vía
+	//    eth_getTransactionReceipt (sin límite de rango de bloques). Se leen en
+	//    paralelo y con tope para no saturar el RPC ni colgar la petición HTTP.
+	knownTotal := 0
+	knownFetched := 0
+	if knownHashes, total, hErr := s.getKnownBlockchainTxHashes(blockchainKnownTxMaxFetch); hErr == nil {
+		knownTotal = total
+		knownFetched = len(knownHashes)
+
+		entries := make([]*domain.NotarizedBlockchainLog, len(knownHashes))
+		sem := make(chan struct{}, blockchainKnownTxConcurrency)
+		var wg sync.WaitGroup
+		for i, txHash := range knownHashes {
+			wg.Add(1)
+			go func(idx int, hash string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+
+				entry, recErr := s.blockchain.FetchNotarizedInvoiceByTxHash(hash)
+				if recErr == nil && entry != nil {
+					entries[idx] = entry
+				}
+			}(i, txHash)
+		}
+		wg.Wait()
+
+		for _, entry := range entries {
+			if entry == nil {
+				continue
+			}
+			key := strings.ToLower(entry.TxHash)
+			if seenTx[key] {
+				continue
+			}
+			// Si el usuario filtró explícitamente por rango, respetar ese filtro.
+			if fromBlock != nil && entry.BlockNumber < *fromBlock {
+				continue
+			}
+			if toBlock != nil && entry.BlockNumber > *toBlock {
+				continue
+			}
+			seenTx[key] = true
+			all = append(all, *entry)
+		}
+	}
+	knownOrdersSkipped := knownTotal - knownFetched
+	if knownOrdersSkipped < 0 {
+		knownOrdersSkipped = 0
+	}
+
+	// Ordenar por bloque descendente (más recientes primero).
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].BlockNumber > all[j].BlockNumber
+	})
 
 	// Cruzar contra la BD local para saber cuáles existen y cuáles faltan
 	orderIDs := make([]string, 0, len(all))
@@ -564,12 +748,13 @@ func (s *backupService) PreviewBlockchainOrders(fromBlock, toBlock *uint64) (*do
 	}
 
 	backup := &domain.BlockchainOrdersBackup{
-		Version:         "blockchain-orders-backup-v1",
-		GeneratedAt:     time.Now().UTC(),
-		ContractAddress: contractAddr,
-		ChainID:         chainID,
-		TotalOnChain:    len(all),
-		Invoices:        all,
+		Version:            "blockchain-orders-backup-v1",
+		GeneratedAt:        time.Now().UTC(),
+		ContractAddress:    contractAddr,
+		ChainID:            chainID,
+		TotalOnChain:       len(all),
+		Invoices:           all,
+		KnownOrdersSkipped: knownOrdersSkipped,
 	}
 
 	for i := range all {

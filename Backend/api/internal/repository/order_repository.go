@@ -381,7 +381,7 @@ func (r *orderRepository) GetWaiterApprovedStats(start time.Time, end time.Time,
 
 	query := `
 		SELECT
-			to_char(date_trunc($1, o.updated_at), $2) as period,
+			to_char(date_trunc($1, o.updated_at AT TIME ZONE 'America/Bogota'), $2) as period,
 			o.waiter_id,
 			COALESCE(u.username, '') as waiter_name,
 			COUNT(*) as approved_count,
@@ -389,8 +389,8 @@ func (r *orderRepository) GetWaiterApprovedStats(start time.Time, end time.Time,
 		FROM orders o
 		LEFT JOIN users u ON o.waiter_id = u.id
 		WHERE o.status = 'pagado'
-		  AND o.created_at >= $3
-		  AND o.created_at < $4
+		  AND o.updated_at >= $3
+		  AND o.updated_at < $4
 		GROUP BY period, o.waiter_id, u.username
 		ORDER BY period DESC, approved_count DESC
 	`
@@ -1349,6 +1349,9 @@ func (r *orderRepository) GetYearlySales(start time.Time, end time.Time) ([]doma
 	return stats, rows.Err()
 }
 
+// GetProductSalesStats agrega ventas por producto. Usa el mismo criterio de
+// fecha que GetDailySales/GetMonthlySales/GetYearlySales (o.updated_at = fecha
+// de pago) para que el gráfico de productos y los KPIs del gerente coincidan.
 func (r *orderRepository) GetProductSalesStats(start time.Time, end time.Time) ([]domain.ProductSalesStat, error) {
 	query := `
 		SELECT 
@@ -1362,8 +1365,8 @@ func (r *orderRepository) GetProductSalesStats(start time.Time, end time.Time) (
 		JOIN menu_items m ON oi.menu_item_id = m.id
 		LEFT JOIN categories c ON m.category_id = c.id
 		WHERE o.status = 'pagado'
-		  AND o.created_at >= $1
-		  AND o.created_at < $2
+		  AND o.updated_at >= $1
+		  AND o.updated_at < $2
 		GROUP BY oi.menu_item_id, m.name, c.name
 		ORDER BY total_quantity DESC
 	`
@@ -1646,13 +1649,25 @@ func (r *orderRepository) GetPendingBlockchainOrderCount(cooldown time.Duration)
 }
 
 func (r *orderRepository) GetPendingBlockchainOrders(cooldown time.Duration) ([]domain.Order, error) {
+	// Lote acotado por ciclo: evita que un backlog grande (miles de comandas)
+	// se intente notarizar de golpe y sature el RPC o el nonce de la wallet.
+	// Tampoco reintenta comandas que fallaron hace menos de 15 minutos.
+	const maxBatchPerCycle = 10
+	retryCooldown := 15 * time.Minute
+
 	query := `SELECT o.id, o.parent_order_id, o.waiter_id, o.table_id, o.table_number, o.status, o.total, o.order_type, o.customer_name, o.delivery_address, o.delivery_phone, o.delivery_notes, o.payment_method, o.payment_proof_path, o.blockchain_tx_hash, o.print_status, o.print_attempts, o.last_print_error, o.printed_at, o.last_print_attempt_at, o.created_at, o.updated_at, o.edit_history, COALESCE(u.username, '')
               FROM orders o
               LEFT JOIN users u ON u.id = o.waiter_id
-              WHERE o.status = 'pagado' AND o.blockchain_tx_hash IS NULL AND o.updated_at <= $1`
+              WHERE o.status = 'pagado'
+                AND o.blockchain_tx_hash IS NULL
+                AND o.updated_at <= $1::timestamptz
+                AND (o.blockchain_last_attempt_at IS NULL OR o.blockchain_last_attempt_at <= $2::timestamptz)
+              ORDER BY o.updated_at ASC
+              LIMIT $3::int`
 
 	cutoffTime := time.Now().Add(-cooldown)
-	rows, err := r.db.Query(query, cutoffTime)
+	retryCutoff := time.Now().Add(-retryCooldown)
+	rows, err := r.db.Query(query, cutoffTime, retryCutoff, maxBatchPerCycle)
 	if err != nil {
 		return nil, err
 	}

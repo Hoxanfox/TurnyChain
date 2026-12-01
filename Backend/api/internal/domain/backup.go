@@ -64,7 +64,10 @@ type BlockchainOrdersBackup struct {
 	ExistingInDB    int                      `json:"existing_in_db"`
 	MissingInDB     int                      `json:"missing_in_db"`
 	DecryptErrors   int                      `json:"decrypt_errors"`
-	Invoices        []NotarizedBlockchainLog `json:"invoices"`
+	// KnownOrdersSkipped es el número de comandas ya notarizadas que quedaron
+	// fuera del tope de lectura por transacción (se muestran las más recientes).
+	KnownOrdersSkipped int                      `json:"known_orders_skipped"`
+	Invoices           []NotarizedBlockchainLog `json:"invoices"`
 }
 
 // BlockchainOrdersRestoreResult resume la restauración de comandas desde blockchain a la BD local.

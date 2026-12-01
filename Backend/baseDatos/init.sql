@@ -240,11 +240,48 @@ CREATE TABLE "order_payments" (
 -- FUNCIONES Y TRIGGERS
 -- =================================================================
 
--- Función para actualizar el timestamp de 'updated_at' automáticamente
+-- Función para actualizar el timestamp de 'updated_at' automáticamente.
+-- REGLA: updated_at representa el momento de la última modificación COMERCIAL
+-- de la orden (pago, estado, total, mesa, mesero, edición, etc.). Las columnas
+-- técnicas de seguimiento (notarización en blockchain e impresión de cocina)
+-- NO deben mover esa fecha: de lo contrario, notarizar o reimprimir una
+-- comanda vieja la haría aparecer como "venta de hoy" en los reportes del
+-- gerente, en el cierre de caja y en el historial de facturas.
 CREATE OR REPLACE FUNCTION trigger_set_timestamp()
 RETURNS TRIGGER AS $$
+DECLARE
+  old_json jsonb;
+  new_json jsonb;
+  col text;
+  -- Columnas técnicas: su cambio no altera la fecha de venta.
+  technical_columns text[] := ARRAY[
+    'updated_at',
+    'blockchain_tx_hash', 'blockchain_attempts', 'blockchain_last_error',
+    'blockchain_last_attempt_at',
+    'print_status', 'print_attempts', 'last_print_error', 'printed_at',
+    'last_print_attempt_at'
+  ];
 BEGIN
-  NEW.updated_at = NOW();
+  old_json := to_jsonb(OLD);
+  new_json := to_jsonb(NEW);
+
+  -- Si el UPDATE fija updated_at explícitamente (migraciones/reparaciones),
+  -- respetar ese valor tal cual.
+  IF (old_json ->> 'updated_at') IS DISTINCT FROM (new_json ->> 'updated_at') THEN
+    RETURN NEW;
+  END IF;
+
+  -- ¿Cambió alguna columna no técnica?
+  FOR col IN SELECT k FROM jsonb_object_keys(old_json) AS t(k) LOOP
+    IF NOT (col = ANY(technical_columns))
+       AND (old_json ->> col) IS DISTINCT FROM (new_json ->> col) THEN
+      NEW.updated_at = NOW();
+      RETURN NEW;
+    END IF;
+  END LOOP;
+
+  -- Solo cambiaron columnas técnicas (notarización/impresión): conservar la fecha original.
+  NEW.updated_at = OLD.updated_at;
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;

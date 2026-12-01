@@ -117,6 +117,8 @@ export interface BlockchainOrdersBackup {
   existing_in_db: number;
   missing_in_db: number;
   decrypt_errors: number;
+  /** Comandas notarizadas omitidas por el tope de lectura por transacción (se muestran las más recientes). */
+  known_orders_skipped?: number;
   invoices: NotarizedBlockchainLog[];
 }
 

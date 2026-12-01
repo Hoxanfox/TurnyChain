@@ -217,6 +217,10 @@ type BlockchainService interface {
 	// FetchNotarizedInvoices lee los eventos InvoiceSecured del contrato, desencripta
 	// cada factura y valida su hash de integridad (para backups/restauración).
 	FetchNotarizedInvoices(fromBlock, toBlock *big.Int) ([]domain.NotarizedBlockchainLog, error)
+	// FetchNotarizedInvoiceByTxHash obtiene y desencripta una factura directamente desde
+	// el receipt de su transacción (usa eth_getTransactionReceipt, que los nodos RPC
+	// gratuitos no limitan por rango de bloques como eth_getLogs).
+	FetchNotarizedInvoiceByTxHash(txHash string) (*domain.NotarizedBlockchainLog, error)
 	// LatestBlockNumber devuelve el último bloque de la red.
 	LatestBlockNumber() (uint64, error)
 }
@@ -415,14 +419,60 @@ func (s *blockchainService) LatestBlockNumber() (uint64, error) {
 	return s.client.BlockNumber(ctx)
 }
 
+// decodeInvoiceSecuredLog decodifica, desencripta y valida un log del evento
+// InvoiceSecured. Compartido por el escaneo por bloques y por la lectura
+// directa por hash de transacción.
+func (s *blockchainService) decodeInvoiceSecuredLog(event abi.Event, lg types.Log) domain.NotarizedBlockchainLog {
+	entry := domain.NotarizedBlockchainLog{
+		TxHash:      lg.TxHash.Hex(),
+		BlockNumber: lg.BlockNumber,
+	}
+
+	values, decErr := event.Inputs.Unpack(lg.Data)
+	if decErr != nil {
+		entry.DecryptError = "no se pudo decodificar el evento: " + decErr.Error()
+		return entry
+	}
+
+	// values[0] = timestamp (uint256), values[1] = encryptedData (string)
+	if len(values) >= 1 {
+		if ts, okTs := values[0].(*big.Int); okTs {
+			entry.BlockTimeUnix = ts.Uint64()
+		}
+	}
+	if len(values) >= 2 {
+		encrypted, okEnc := values[1].(string)
+		if !okEnc || encrypted == "" {
+			entry.DecryptError = "el evento no contiene datos encriptados"
+		} else {
+			plain, dErr := utils.Decrypt(encrypted)
+			if dErr != nil {
+				entry.DecryptError = "no se pudo desencriptar (¿clave INVOICE_ENCRYPTION_KEY incorrecta?): " + dErr.Error()
+			} else {
+				invoice := &domain.BlockchainInvoice{}
+				if uErr := json.Unmarshal([]byte(plain), invoice); uErr != nil {
+					entry.DecryptError = "JSON inválido tras desencriptar: " + uErr.Error()
+				} else {
+					entry.Invoice = invoice
+					entry.HashVerified = invoice.VerifyHash()
+				}
+			}
+		}
+	}
+
+	return entry
+}
+
 // FetchNotarizedInvoices lee los eventos InvoiceSecured emitidos por el contrato en el rango
 // de bloques indicado, desencripta cada factura y valida su hash de integridad.
+// IMPORTANTE: los nodos RPC gratuitos suelen limitar eth_getLogs a ~10 bloques por
+// petición, por lo que el llamador debe paginar en ventanas pequeñas.
 func (s *blockchainService) FetchNotarizedInvoices(fromBlock, toBlock *big.Int) ([]domain.NotarizedBlockchainLog, error) {
 	if s == nil || s.client == nil {
 		return nil, fmt.Errorf("servicio blockchain no disponible")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	event, ok := s.parsedABI.Events["InvoiceSecured"]
@@ -439,51 +489,54 @@ func (s *blockchainService) FetchNotarizedInvoices(fromBlock, toBlock *big.Int) 
 
 	logs, err := s.client.FilterLogs(ctx, query)
 	if err != nil {
-		return nil, ClassifyBlockchainTxError(err)
+		// Se devuelve el error crudo (sin clasificar) para que el llamador pueda
+		// detectar los errores de "rango de bloques demasiado grande" y reintentar
+		// con una ventana más pequeña.
+		return nil, err
 	}
 
 	results := make([]domain.NotarizedBlockchainLog, 0, len(logs))
 	for _, lg := range logs {
-		entry := domain.NotarizedBlockchainLog{
-			TxHash:      lg.TxHash.Hex(),
-			BlockNumber: lg.BlockNumber,
-		}
-
-		values, decErr := event.Inputs.Unpack(lg.Data)
-		if decErr != nil {
-			entry.DecryptError = "no se pudo decodificar el evento: " + decErr.Error()
-			results = append(results, entry)
-			continue
-		}
-
-		// values[0] = timestamp (uint256), values[1] = encryptedData (string)
-		if len(values) >= 1 {
-			if ts, okTs := values[0].(*big.Int); okTs {
-				entry.BlockTimeUnix = ts.Uint64()
-			}
-		}
-		if len(values) >= 2 {
-			encrypted, okEnc := values[1].(string)
-			if !okEnc || encrypted == "" {
-				entry.DecryptError = "el evento no contiene datos encriptados"
-			} else {
-				plain, dErr := utils.Decrypt(encrypted)
-				if dErr != nil {
-					entry.DecryptError = "no se pudo desencriptar (¿clave INVOICE_ENCRYPTION_KEY incorrecta?): " + dErr.Error()
-				} else {
-					invoice := &domain.BlockchainInvoice{}
-					if uErr := json.Unmarshal([]byte(plain), invoice); uErr != nil {
-						entry.DecryptError = "JSON inválido tras desencriptar: " + uErr.Error()
-					} else {
-						entry.Invoice = invoice
-						entry.HashVerified = invoice.VerifyHash()
-					}
-				}
-			}
-		}
-
-		results = append(results, entry)
+		results = append(results, s.decodeInvoiceSecuredLog(event, lg))
 	}
 
 	return results, nil
+}
+
+// FetchNotarizedInvoiceByTxHash consulta el receipt de una transacción concreta y
+// devuelve el evento InvoiceSecured asociado. No usa eth_getLogs, así que evita el
+// límite de ~10 bloques por petición de los RPC gratuitos.
+func (s *blockchainService) FetchNotarizedInvoiceByTxHash(txHash string) (*domain.NotarizedBlockchainLog, error) {
+	if s == nil || s.client == nil {
+		return nil, fmt.Errorf("servicio blockchain no disponible")
+	}
+
+	event, ok := s.parsedABI.Events["InvoiceSecured"]
+	if !ok {
+		return nil, fmt.Errorf("el ABI no contiene el evento InvoiceSecured")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	receipt, err := s.client.TransactionReceipt(ctx, common.HexToHash(strings.TrimSpace(txHash)))
+	if err != nil {
+		return nil, err
+	}
+
+	for _, lg := range receipt.Logs {
+		if lg == nil {
+			continue
+		}
+		if !strings.EqualFold(lg.Address.Hex(), s.contractAddress.Hex()) {
+			continue
+		}
+		if len(lg.Topics) == 0 || lg.Topics[0] != event.ID {
+			continue
+		}
+		entry := s.decodeInvoiceSecuredLog(event, *lg)
+		return &entry, nil
+	}
+
+	return nil, fmt.Errorf("la transacción %s no contiene eventos InvoiceSecured del contrato %s", strings.TrimSpace(txHash), s.contractAddress.Hex())
 }
