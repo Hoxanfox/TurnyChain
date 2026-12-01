@@ -29,6 +29,7 @@ const BlockchainBackupSection: React.FC = () => {
 
   const [preview, setPreview] = useState<BlockchainOrdersBackup | null>(null);
   const [fromBlock, setFromBlock] = useState('');
+  const [toBlock, setToBlock] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
@@ -38,14 +39,30 @@ const BlockchainBackupSection: React.FC = () => {
 
   const isBusy = isScanning || isExporting || isRestoring;
 
-  const parseFromBlock = (): number | undefined => {
-    const trimmed = fromBlock.trim();
-    if (!trimmed) return undefined;
-    const parsed = Number(trimmed);
-    if (!Number.isInteger(parsed) || parsed < 0) {
-      throw new Error('El bloque inicial debe ser un número entero válido.');
+  const parseBlockRange = (): { start?: number; end?: number } => {
+    const trimmedFrom = fromBlock.trim();
+    const trimmedTo = toBlock.trim();
+    let start: number | undefined;
+    let end: number | undefined;
+
+    if (trimmedFrom) {
+      const parsed = Number(trimmedFrom);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        throw new Error('El bloque inicial debe ser un número entero válido.');
+      }
+      start = parsed;
     }
-    return parsed;
+    if (trimmedTo) {
+      const parsed = Number(trimmedTo);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        throw new Error('El bloque final debe ser un número entero válido.');
+      }
+      end = parsed;
+    }
+    if (start !== undefined && end !== undefined && start > end) {
+      throw new Error('El bloque inicial no puede ser mayor que el bloque final.');
+    }
+    return { start, end };
   };
 
   const resetFeedback = () => {
@@ -63,8 +80,8 @@ const BlockchainBackupSection: React.FC = () => {
     resetFeedback();
     setIsScanning(true);
     try {
-      const start = parseFromBlock();
-      const data = await previewBlockchainBackup(token, start);
+      const { start, end } = parseBlockRange();
+      const data = await previewBlockchainBackup(token, start, end);
       setPreview(data);
       if (data.total_on_chain === 0) {
         setMessage('No se encontraron comandas notarizadas en la blockchain (para el rango consultado).');
@@ -87,8 +104,8 @@ const BlockchainBackupSection: React.FC = () => {
     resetFeedback();
     setIsExporting(true);
     try {
-      const start = parseFromBlock();
-      const response = await exportBlockchainBackup(token, start);
+      const { start, end } = parseBlockRange();
+      const response = await exportBlockchainBackup(token, start, end);
       const contentDisposition = response.headers['content-disposition'] as string | undefined;
       const filenameMatch = contentDisposition?.match(/filename="?([^\"]+)"?/i);
       const downloadName = filenameMatch?.[1] || `blockchain_orders_backup_${new Date().toISOString()}.json`;
@@ -128,7 +145,8 @@ const BlockchainBackupSection: React.FC = () => {
       setRestoreResult(response.result);
       setMessage(response.message);
       // Re-escanear para ver el nuevo estado (todo debería quedar "en BD")
-      const data = await previewBlockchainBackup(token, parseFromBlock());
+      const { start, end } = parseBlockRange();
+      const data = await previewBlockchainBackup(token, start, end);
       setPreview(data);
     } catch (e: unknown) {
       const err = e as { response?: { data?: { error?: string } }; message?: string };
@@ -194,10 +212,24 @@ const BlockchainBackupSection: React.FC = () => {
               min={0}
               value={fromBlock}
               onChange={(e) => setFromBlock(e.target.value)}
-              placeholder="0 (todos)"
+              placeholder="Últimos 100 bloques"
               className="mt-1 w-44 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
-            <p className="mt-1 text-xs text-slate-500">Déjalo vacío para escanear desde el bloque 0.</p>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700" htmlFor="bc-to-block">
+              Bloque final (opcional)
+            </label>
+            <input
+              id="bc-to-block"
+              type="number"
+              min={0}
+              value={toBlock}
+              onChange={(e) => setToBlock(e.target.value)}
+              placeholder="Último bloque"
+              className="mt-1 w-44 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
           </div>
 
           <button
@@ -228,6 +260,12 @@ const BlockchainBackupSection: React.FC = () => {
           </button>
         </div>
 
+        <p className="mt-3 text-xs text-slate-500">
+          El nodo RPC se consulta en lotes de máximo 10 bloques (máx. 1.000 bloques por rango, límite de los planes
+          gratuitos). Si dejas los campos vacíos, se escanean los últimos 100 bloques y se agregan hasta 200
+          transacciones notarizadas más recientes registradas en la base de datos.
+        </p>
+
         <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-4 py-2 text-sm text-slate-600 hover:bg-slate-50">
           <FaFileImport />
           Restaurar desde archivo JSON descargado
@@ -247,6 +285,13 @@ const BlockchainBackupSection: React.FC = () => {
       {message && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800">{message}</div>}
 
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-700">{error}</div>}
+
+      {preview && typeof preview.known_orders_skipped === 'number' && preview.known_orders_skipped > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
+          Se mostraron las comandas notarizadas más recientes; {preview.known_orders_skipped} más quedaron fuera del
+          tope de lectura. Acota el rango de bloques para ver comandas antiguas.
+        </div>
+      )}
 
       {preview && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
