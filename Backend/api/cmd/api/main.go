@@ -152,6 +152,9 @@ func main() {
 	printerHandler := handler.NewPrinterHandler(printerService)
 	kitchenTicketHandler := handler.NewKitchenTicketHandler(kitchenTicketService)
 	backupHandler := handler.NewBackupHandler(backupService)
+	// Fase 0 del plan de recuperación de comandas: reconocimiento de la blockchain.
+	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, service.LoadProbeConfigFromEnv())
+	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
 	settingHandler := handler.NewSettingHandler(settingService)
 	bankTransferHandler := handler.NewBankTransferHandler(bankTransferService, wsHub)
@@ -231,6 +234,11 @@ func main() {
 	app.Get("/api/backups/blockchain/preview", middleware.Protected(sessionRepo), backupHandler.PreviewBlockchainBackup)
 	app.Get("/api/backups/blockchain/export", middleware.Protected(sessionRepo), backupHandler.ExportBlockchainBackup)
 	app.Post("/api/backups/blockchain/restore", middleware.Protected(sessionRepo), backupHandler.RestoreBlockchainBackup)
+
+	// Fase 0 del plan de recuperación: reconocimiento (límites del RPC, ventana de
+	// actividad del contrato y plan de barrido estimado).
+	app.Get("/api/blockchain/backup/probe", middleware.Protected(sessionRepo), blockchainBackupHandler.Probe)
+	app.Post("/api/blockchain/backup/probe", middleware.Protected(sessionRepo), blockchainBackupHandler.Probe)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
