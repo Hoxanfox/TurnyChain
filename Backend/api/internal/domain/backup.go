@@ -53,3 +53,26 @@ type CatalogRestoreResult struct {
 	UsersSkipped                int    `json:"users_skipped"`
 	Warning                     string `json:"warning,omitempty"`
 }
+
+// BlockchainOrdersBackup estructura el archivo JSON de respaldo de comandas notarizadas en blockchain.
+type BlockchainOrdersBackup struct {
+	Version         string                   `json:"version"`
+	GeneratedAt     time.Time                `json:"generated_at"`
+	ContractAddress string                   `json:"contract_address"`
+	ChainID         int64                    `json:"chain_id"`
+	TotalOnChain    int                      `json:"total_on_chain"`
+	ExistingInDB    int                      `json:"existing_in_db"`
+	MissingInDB     int                      `json:"missing_in_db"`
+	DecryptErrors   int                      `json:"decrypt_errors"`
+	Invoices        []NotarizedBlockchainLog `json:"invoices"`
+}
+
+// BlockchainOrdersRestoreResult resume la restauración de comandas desde blockchain a la BD local.
+type BlockchainOrdersRestoreResult struct {
+	TotalProcessed int      `json:"total_processed"`
+	OrdersRestored int      `json:"orders_restored"`
+	ItemsRestored  int      `json:"items_restored"`
+	OrdersSkipped  int      `json:"orders_skipped"`
+	DecryptFailed  int      `json:"decrypt_failed"`
+	Warnings       []string `json:"warnings,omitempty"`
+}

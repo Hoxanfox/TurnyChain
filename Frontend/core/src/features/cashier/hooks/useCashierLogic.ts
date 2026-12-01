@@ -49,23 +49,25 @@ export const useCashierLogic = (activeOrders: Order[]) => {
   const [pendingBlockchainCount, setPendingBlockchainCount] = useState(0);
   const token = useSelector((state: RootState) => state.auth.token);
 
+  const fetchPendingBlockchainCount = async () => {
+    if (!token) return;
+    try {
+      const res = await getPendingBlockchainCount(token);
+      setPendingBlockchainCount(res.count);
+    } catch (err) {
+      console.error('Error fetching pending blockchain count:', err);
+    }
+  };
+
   // Polling para conteo de pendientes en blockchain
   useEffect(() => {
     if (!token) return;
 
-    const fetchCount = async () => {
-      try {
-        const res = await getPendingBlockchainCount(token);
-        setPendingBlockchainCount(res.count);
-      } catch (err) {
-        console.error('Error fetching pending blockchain count:', err);
-      }
-    };
-
-    fetchCount();
-    const interval = setInterval(fetchCount, 60000); // Actualiza cada minuto
+    fetchPendingBlockchainCount();
+    const interval = setInterval(fetchPendingBlockchainCount, 60000); // Actualiza cada minuto
     return () => clearInterval(interval);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
   // Estados de filtros
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all');
@@ -386,6 +388,8 @@ export const useCashierLogic = (activeOrders: Order[]) => {
     // Funciones
     clearFilters,
     exportReport,
+    refreshPendingBlockchainCount: fetchPendingBlockchainCount,
+    token,
   };
 };
 

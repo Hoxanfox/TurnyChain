@@ -104,3 +104,80 @@ func (bi *BlockchainInvoice) VerifyHash() bool {
 	calculatedHash := bi.CalculateHash()
 	return currentHash == calculatedHash
 }
+
+// BlockchainWalletStatus describe el estado de conexión y saldo de gas de la wallet del backend.
+type BlockchainWalletStatus struct {
+	Configured            bool    `json:"configured"`
+	Connected             bool    `json:"connected"`
+	WalletAddress         string  `json:"wallet_address,omitempty"`
+	ContractAddress       string  `json:"contract_address,omitempty"`
+	ChainID               int64   `json:"chain_id,omitempty"`
+	BalanceWei            string  `json:"balance_wei,omitempty"`
+	BalanceETH            string  `json:"balance_eth,omitempty"`
+	GasPriceGwei          string  `json:"gas_price_gwei,omitempty"`
+	EstimatedCostPerTxETH string  `json:"estimated_cost_per_tx_eth,omitempty"`
+	EstimatedRemainingTxs int64   `json:"estimated_remaining_txs"`
+	LowGas                bool    `json:"low_gas"`
+	NoGas                 bool    `json:"no_gas"`
+	NotContractOwner      bool    `json:"not_contract_owner"`
+	StatusMessage         string  `json:"status_message"`
+	NetworkError          string  `json:"network_error,omitempty"`
+}
+
+// NotarizedBlockchainLog representa un evento InvoiceSecured leído y desencriptado desde la blockchain.
+type NotarizedBlockchainLog struct {
+	TxHash        string             `json:"tx_hash"`
+	BlockNumber   uint64             `json:"block_number"`
+	BlockTimeUnix uint64             `json:"block_time_unix"`
+	Invoice       *BlockchainInvoice `json:"invoice,omitempty"`
+	HashVerified  bool               `json:"hash_verified"`
+	ExistsInDB    bool               `json:"exists_in_db"`
+	DecryptError  string             `json:"decrypt_error,omitempty"`
+}
+
+// BlockchainPendingOrderItem resume una comanda pagada pendiente por notarizar para el modal del cajero.
+type BlockchainPendingOrderItem struct {
+	ID                      uuid.UUID  `json:"id"`
+	TableNumber             int        `json:"table_number"`
+	WaiterName              string     `json:"waiter_name"`
+	Total                   float64    `json:"total"`
+	OrderType               string     `json:"order_type"`
+	PaymentMethod           *string    `json:"payment_method,omitempty"`
+	UpdatedAt               time.Time  `json:"updated_at"`
+	CreatedAt               time.Time  `json:"created_at"`
+	ReadyForAuto            bool       `json:"ready_for_auto"`
+	MinutesSincePaid        int        `json:"minutes_since_paid"`
+	MinutesRemainingGrace   int        `json:"minutes_remaining_grace"`
+	BlockchainAttempts      int        `json:"blockchain_attempts"`
+	BlockchainLastError     *string    `json:"blockchain_last_error,omitempty"`
+	BlockchainLastAttemptAt *time.Time `json:"blockchain_last_attempt_at,omitempty"`
+}
+
+// BlockchainDashboardStatus agrupa el estado de la wallet y la cola de órdenes por notarizar.
+type BlockchainDashboardStatus struct {
+	Wallet        BlockchainWalletStatus       `json:"wallet"`
+	ReadyCount    int                          `json:"ready_count"`
+	GraceCount    int                          `json:"grace_count"`
+	FailedCount   int                          `json:"failed_count"`
+	TotalPending  int                          `json:"total_pending"`
+	PendingOrders []BlockchainPendingOrderItem `json:"pending_orders"`
+}
+
+// BlockchainBatchResult reporta el resultado de notarizar múltiples órdenes en lote.
+type BlockchainBatchResult struct {
+	OrderID   uuid.UUID `json:"order_id"`
+	TableNum  int       `json:"table_number"`
+	Success   bool      `json:"success"`
+	TxHash    string    `json:"tx_hash,omitempty"`
+	ErrorCode string    `json:"error_code,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+type BlockchainBatchResponse struct {
+	TotalRequested int                     `json:"total_requested"`
+	Succeeded      int                     `json:"succeeded"`
+	Failed         int                     `json:"failed"`
+	StoppedByGas   bool                    `json:"stopped_by_gas"`
+	Message        string                  `json:"message"`
+	Results        []BlockchainBatchResult `json:"results"`
+}

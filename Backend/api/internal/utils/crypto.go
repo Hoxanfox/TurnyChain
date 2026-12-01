@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"io"
 	"os"
 )
@@ -39,4 +40,36 @@ func Encrypt(text string) (string, error) {
 
 	ciphertext := gcm.Seal(nonce, nonce, []byte(text), nil)
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
+}
+
+// Decrypt desencripta un texto Base64 generado por Encrypt usando AES-GCM.
+func Decrypt(cipherBase64 string) (string, error) {
+	data, err := base64.StdEncoding.DecodeString(cipherBase64)
+	if err != nil {
+		return "", err
+	}
+
+	key := GetEncryptionKey()
+	c, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+
+	gcm, err := cipher.NewGCM(c)
+	if err != nil {
+		return "", err
+	}
+
+	nonceSize := gcm.NonceSize()
+	if len(data) < nonceSize {
+		return "", errors.New("ciphertext demasiado corto")
+	}
+
+	nonce, ciphertext := data[:nonceSize], data[nonceSize:]
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return "", err
+	}
+
+	return string(plaintext), nil
 }

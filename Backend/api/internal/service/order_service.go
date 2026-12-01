@@ -31,6 +31,8 @@ type OrderService interface {
 	GetProductSalesStats(userRole string, start time.Time, end time.Time) ([]domain.ProductSalesStat, error)
 	NotarizeOrderNow(orderID uuid.UUID) (*domain.Order, error)
 	GetPendingBlockchainOrderCount(cooldown time.Duration) (int, error)
+	GetBlockchainDashboardStatus() (*domain.BlockchainDashboardStatus, error)
+	NotarizeBatch(orderIDs []uuid.UUID) (*domain.BlockchainBatchResponse, error)
 }
 
 type orderService struct {
@@ -774,8 +776,12 @@ func (s *orderService) NotarizeOrderNow(orderID uuid.UUID) (*domain.Order, error
 
 	txHash, err := s.blockchain.NotarizeOrder(order)
 	if err != nil {
-		log.Printf("❌ Error Blockchain manual: %v", err)
-		return nil, err
+		bcErr := AsBlockchainTxError(err)
+		log.Printf("❌ Error Blockchain manual para orden %s: [%s] %s", order.ID, bcErr.Code, bcErr.Details)
+		if recordErr := s.orderRepo.RecordBlockchainFailure(order.ID, bcErr.Error()); recordErr != nil {
+			log.Printf("⚠️ No se pudo registrar el fallo de blockchain para orden %s: %v", order.ID, recordErr)
+		}
+		return nil, errors.New(bcErr.Error())
 	}
 
 	if updateErr := s.orderRepo.UpdateOrderBlockchainTxHash(order.ID, txHash); updateErr != nil {
@@ -792,4 +798,98 @@ func (s *orderService) NotarizeOrderNow(orderID uuid.UUID) (*domain.Order, error
 
 func (s *orderService) GetPendingBlockchainOrderCount(cooldown time.Duration) (int, error) {
 	return s.orderRepo.GetPendingBlockchainOrderCount(cooldown)
+}
+
+// GetBlockchainDashboardStatus devuelve el estado de la wallet (gas/conexión) y la cola de
+// comandas pagadas pendientes por notarizar, para el panel interactivo del cajero.
+func (s *orderService) GetBlockchainDashboardStatus() (*domain.BlockchainDashboardStatus, error) {
+	const cooldown = time.Hour
+	graceCutoff := time.Now().Add(-cooldown)
+
+	pending, err := s.orderRepo.GetBlockchainPendingOrders(graceCutoff)
+	if err != nil {
+		return nil, err
+	}
+
+	status := &domain.BlockchainDashboardStatus{
+		Wallet:        *GetBlockchainWalletStatus(),
+		PendingOrders: pending,
+		TotalPending:  len(pending),
+	}
+
+	for _, p := range pending {
+		if p.ReadyForAuto {
+			status.ReadyCount++
+		} else {
+			status.GraceCount++
+		}
+		if p.BlockchainLastError != nil && *p.BlockchainLastError != "" {
+			status.FailedCount++
+		}
+	}
+
+	return status, nil
+}
+
+// NotarizeBatch notariza varias comandas en secuencia controlada. Si detecta falta de gas o
+// caída del nodo RPC, detiene el proceso para no hacer spam de transacciones fallidas.
+func (s *orderService) NotarizeBatch(orderIDs []uuid.UUID) (*domain.BlockchainBatchResponse, error) {
+	if s.blockchain == nil {
+		return nil, errors.New("blockchain service not available")
+	}
+
+	resp := &domain.BlockchainBatchResponse{
+		TotalRequested: len(orderIDs),
+		Results:        make([]domain.BlockchainBatchResult, 0, len(orderIDs)),
+	}
+
+	for i, id := range orderIDs {
+		updated, err := s.NotarizeOrderNow(id)
+		result := domain.BlockchainBatchResult{OrderID: id}
+
+		if err != nil {
+			bcErr := AsBlockchainTxError(err)
+			result.Success = false
+			result.ErrorCode = bcErr.Code
+			result.Error = bcErr.Message
+			resp.Failed++
+			resp.Results = append(resp.Results, result)
+
+			if bcErr.Code == "INSUFFICIENT_GAS" || bcErr.Code == "RPC_UNAVAILABLE" {
+				resp.StoppedByGas = bcErr.Code == "INSUFFICIENT_GAS"
+				// Marcar el resto como omitidos para que el cajero vea qué quedó pendiente
+				for _, skippedID := range orderIDs[i+1:] {
+					resp.Results = append(resp.Results, domain.BlockchainBatchResult{
+						OrderID:   skippedID,
+						Success:   false,
+						ErrorCode: "SKIPPED",
+						Error:     "Omitida: se detuvo el lote por " + bcErr.Code,
+					})
+				}
+				break
+			}
+			continue
+		}
+
+		result.Success = true
+		if updated != nil {
+			result.TableNum = updated.TableNumber
+			if updated.BlockchainTxHash != nil {
+				result.TxHash = *updated.BlockchainTxHash
+			}
+		}
+		resp.Succeeded++
+		resp.Results = append(resp.Results, result)
+	}
+
+	switch {
+	case resp.StoppedByGas:
+		resp.Message = fmt.Sprintf("Se notarizaron %d comandas antes de DETENER el lote por falta de gas. Recarga la wallet y reintenta.", resp.Succeeded)
+	case resp.Failed == 0:
+		resp.Message = fmt.Sprintf("✅ %d comandas notarizadas correctamente.", resp.Succeeded)
+	default:
+		resp.Message = fmt.Sprintf("Notarizadas: %d | Fallidas: %d.", resp.Succeeded, resp.Failed)
+	}
+
+	return resp, nil
 }

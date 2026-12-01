@@ -48,6 +48,9 @@ func main() {
 	if err := applyOrderSchemaMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de órdenes: %v", err)
 	}
+	if err := applyBlockchainColumnsMigration(db); err != nil {
+		log.Fatalf("Error aplicando migraciones de columnas blockchain: %v", err)
+	}
 	if err := applyAuthSessionMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de sesiones: %v", err)
 	}
@@ -115,7 +118,7 @@ func main() {
 	accompanimentService := service.NewAccompanimentService(accompanimentRepo)
 	stationService := service.NewStationService(stationRepo)
 	printerService := service.NewPrinterService(printerRepo)
-	backupService := service.NewBackupService(db)
+	backupService := service.NewBackupService(db, blockchainService)
 	cashRegisterService := service.NewCashRegisterService(cashRegisterRepo)
 	settingService := service.NewSettingService(settingRepo, wsHub)
 	bankTransferService := service.NewBankTransferService(bankTransferRepo)
@@ -218,6 +221,11 @@ func main() {
 	app.Post("/api/backup/catalog/import", middleware.Protected(sessionRepo), backupHandler.ImportCatalogBackup)
 	app.Post("/api/backup/catalog", middleware.Protected(sessionRepo), backupHandler.ImportCatalogBackup)
 
+	// Alias de respaldo de comandas en blockchain
+	app.Get("/api/backups/blockchain/preview", middleware.Protected(sessionRepo), backupHandler.PreviewBlockchainBackup)
+	app.Get("/api/backups/blockchain/export", middleware.Protected(sessionRepo), backupHandler.ExportBlockchainBackup)
+	app.Post("/api/backups/blockchain/restore", middleware.Protected(sessionRepo), backupHandler.RestoreBlockchainBackup)
+
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
 			log.Printf("[route] %s %s", route.Method, route.Path)
@@ -312,6 +320,23 @@ func applyOrderPaymentsMigration(db *sql.DB) error {
 	}
 
 	log.Println("Migraciones de pagos divididos verificadas: order_payments")
+	return nil
+}
+
+func applyBlockchainColumnsMigration(db *sql.DB) error {
+	statements := []string{
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS blockchain_attempts integer NOT NULL DEFAULT 0`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS blockchain_last_error text NULL`,
+		`ALTER TABLE orders ADD COLUMN IF NOT EXISTS blockchain_last_attempt_at timestamptz NULL`,
+	}
+
+	for _, stmt := range statements {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+
+	log.Println("Migraciones de blockchain verificadas: orders(blockchain_attempts, blockchain_last_error, blockchain_last_attempt_at)")
 	return nil
 }
 

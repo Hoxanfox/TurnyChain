@@ -41,6 +41,8 @@ type OrderRepository interface {
 	UpdateOrderWithEditHistory(orderID uuid.UUID, newStatus string, items []domain.OrderItem, newTotal float64, newHistoryEntry domain.EditHistoryEntry, overridePayments []domain.Payment, tableNumber *int, orderType *string) error
 	GetPendingBlockchainOrders(cooldown time.Duration) ([]domain.Order, error)
 	GetPendingBlockchainOrderCount(cooldown time.Duration) (int, error)
+	GetBlockchainPendingOrders(graceCutoff time.Time) ([]domain.BlockchainPendingOrderItem, error)
+	RecordBlockchainFailure(orderID uuid.UUID, errMsg string) error
 }
 
 type orderRepository struct{ db *sql.DB }
@@ -1203,7 +1205,7 @@ func (r *orderRepository) AddSplitPayments(orderID uuid.UUID, payments []domain.
 }
 
 func (r *orderRepository) UpdateOrderBlockchainTxHash(orderID uuid.UUID, txHash string) error {
-	_, err := r.db.Exec(`UPDATE orders SET blockchain_tx_hash = $1 WHERE id = $2`, txHash, orderID)
+	_, err := r.db.Exec(`UPDATE orders SET blockchain_tx_hash = $1, blockchain_last_error = NULL WHERE id = $2`, txHash, orderID)
 	return err
 }
 
@@ -1642,9 +1644,10 @@ func (r *orderRepository) GetPendingBlockchainOrderCount(cooldown time.Duration)
 }
 
 func (r *orderRepository) GetPendingBlockchainOrders(cooldown time.Duration) ([]domain.Order, error) {
-	query := `SELECT id, parent_order_id, waiter_id, table_id, table_number, status, total, order_type, customer_name, delivery_address, delivery_phone, delivery_notes, payment_method, payment_proof_path, blockchain_tx_hash, print_status, print_attempts, last_print_error, printed_at, last_print_attempt_at, created_at, updated_at, edit_history
-              FROM orders 
-              WHERE status = 'pagado' AND blockchain_tx_hash IS NULL AND updated_at <= $1`
+	query := `SELECT o.id, o.parent_order_id, o.waiter_id, o.table_id, o.table_number, o.status, o.total, o.order_type, o.customer_name, o.delivery_address, o.delivery_phone, o.delivery_notes, o.payment_method, o.payment_proof_path, o.blockchain_tx_hash, o.print_status, o.print_attempts, o.last_print_error, o.printed_at, o.last_print_attempt_at, o.created_at, o.updated_at, o.edit_history, COALESCE(u.username, '')
+              FROM orders o
+              LEFT JOIN users u ON u.id = o.waiter_id
+              WHERE o.status = 'pagado' AND o.blockchain_tx_hash IS NULL AND o.updated_at <= $1`
 
 	cutoffTime := time.Now().Add(-cooldown)
 	rows, err := r.db.Query(query, cutoffTime)
@@ -1657,7 +1660,7 @@ func (r *orderRepository) GetPendingBlockchainOrders(cooldown time.Duration) ([]
 	for rows.Next() {
 		var order domain.Order
 		var histJSON []byte
-		err := rows.Scan(&order.ID, &order.ParentOrderID, &order.WaiterID, &order.TableID, &order.TableNumber, &order.Status, &order.Total, &order.OrderType, &order.CustomerName, &order.DeliveryAddress, &order.DeliveryPhone, &order.DeliveryNotes, &order.PaymentMethod, &order.PaymentProofPath, &order.BlockchainTxHash, &order.PrintStatus, &order.PrintAttempts, &order.LastPrintError, &order.PrintedAt, &order.LastPrintAttemptAt, &order.CreatedAt, &order.UpdatedAt, &histJSON)
+		err := rows.Scan(&order.ID, &order.ParentOrderID, &order.WaiterID, &order.TableID, &order.TableNumber, &order.Status, &order.Total, &order.OrderType, &order.CustomerName, &order.DeliveryAddress, &order.DeliveryPhone, &order.DeliveryNotes, &order.PaymentMethod, &order.PaymentProofPath, &order.BlockchainTxHash, &order.PrintStatus, &order.PrintAttempts, &order.LastPrintError, &order.PrintedAt, &order.LastPrintAttemptAt, &order.CreatedAt, &order.UpdatedAt, &histJSON, &order.WaiterName)
 		if err != nil {
 			return nil, err
 		}
@@ -1665,12 +1668,15 @@ func (r *orderRepository) GetPendingBlockchainOrders(cooldown time.Duration) ([]
 			_ = json.Unmarshal(histJSON, &order.EditHistory)
 		}
 		
-		itemQuery := `SELECT menu_item_id, quantity, price_at_order, notes, customizations, is_takeout FROM order_items WHERE order_id = $1`
+		itemQuery := `SELECT oi.menu_item_id, mi.name, oi.quantity, oi.price_at_order, oi.notes, oi.customizations, oi.is_takeout
+                      FROM order_items oi
+                      LEFT JOIN menu_items mi ON mi.id = oi.menu_item_id
+                      WHERE oi.order_id = $1`
 		iRows, iErr := r.db.Query(itemQuery, order.ID)
 		if iErr == nil {
 			for iRows.Next() {
 				var item domain.OrderItem
-				iRows.Scan(&item.MenuItemID, &item.Quantity, &item.PriceAtOrder, &item.Notes, &item.Customizations, &item.IsTakeout)
+				iRows.Scan(&item.MenuItemID, &item.MenuItemName, &item.Quantity, &item.PriceAtOrder, &item.Notes, &item.Customizations, &item.IsTakeout)
 				order.Items = append(order.Items, item)
 			}
 			iRows.Close()
@@ -1679,4 +1685,54 @@ func (r *orderRepository) GetPendingBlockchainOrders(cooldown time.Duration) ([]
 		orders = append(orders, order)
 	}
 	return orders, nil
+}
+
+// GetBlockchainPendingOrders lista todas las comandas pagadas aún no notarizadas (sin cooldown),
+// con el nombre del mesero y el estado de intentos/errores, para el panel del cajero.
+func (r *orderRepository) GetBlockchainPendingOrders(graceCutoff time.Time) ([]domain.BlockchainPendingOrderItem, error) {
+	query := `SELECT o.id, o.table_number, COALESCE(u.username, ''), o.total, o.order_type, o.payment_method,
+                     o.created_at, o.updated_at, o.blockchain_attempts, o.blockchain_last_error, o.blockchain_last_attempt_at
+              FROM orders o
+              LEFT JOIN users u ON u.id = o.waiter_id
+              WHERE o.status = 'pagado' AND o.blockchain_tx_hash IS NULL
+              ORDER BY o.updated_at ASC`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	now := time.Now()
+	items := make([]domain.BlockchainPendingOrderItem, 0)
+	for rows.Next() {
+		var it domain.BlockchainPendingOrderItem
+		if err := rows.Scan(&it.ID, &it.TableNumber, &it.WaiterName, &it.Total, &it.OrderType, &it.PaymentMethod,
+			&it.CreatedAt, &it.UpdatedAt, &it.BlockchainAttempts, &it.BlockchainLastError, &it.BlockchainLastAttemptAt); err != nil {
+			return nil, err
+		}
+
+		it.MinutesSincePaid = int(now.Sub(it.UpdatedAt).Minutes())
+		it.ReadyForAuto = !it.UpdatedAt.After(graceCutoff)
+		if it.ReadyForAuto {
+			it.MinutesRemainingGrace = 0
+		} else {
+			remaining := int(graceCutoff.Sub(it.UpdatedAt).Minutes())
+			if remaining < 1 {
+				remaining = 1
+			}
+			it.MinutesRemainingGrace = remaining
+		}
+		items = append(items, it)
+	}
+	return items, nil
+}
+
+// RecordBlockchainFailure guarda el intento fallido de notarización de una comanda.
+func (r *orderRepository) RecordBlockchainFailure(orderID uuid.UUID, errMsg string) error {
+	_, err := r.db.Exec(
+		`UPDATE orders SET blockchain_attempts = blockchain_attempts + 1, blockchain_last_error = $1, blockchain_last_attempt_at = now() WHERE id = $2`,
+		errMsg, orderID,
+	)
+	return err
 }

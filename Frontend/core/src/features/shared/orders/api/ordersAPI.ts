@@ -257,6 +257,81 @@ export const getPendingBlockchainCount = async (token: string): Promise<{ count:
 	return response.data;
 };
 
+// --- Panel de Blockchain (cajero) ---
+export interface BlockchainWalletStatus {
+  configured: boolean;
+  connected: boolean;
+  wallet_address?: string;
+  contract_address?: string;
+  chain_id?: number;
+  balance_wei?: string;
+  balance_eth?: string;
+  gas_price_gwei?: string;
+  estimated_cost_per_tx_eth?: string;
+  estimated_remaining_txs: number;
+  low_gas: boolean;
+  no_gas: boolean;
+  not_contract_owner: boolean;
+  status_message: string;
+  network_error?: string;
+}
+
+export interface BlockchainPendingOrder {
+  id: string;
+  table_number: number;
+  waiter_name: string;
+  total: number;
+  order_type: string;
+  payment_method?: string;
+  updated_at: string;
+  created_at: string;
+  ready_for_auto: boolean;
+  minutes_since_paid: number;
+  minutes_remaining_grace: number;
+  blockchain_attempts: number;
+  blockchain_last_error?: string;
+  blockchain_last_attempt_at?: string;
+}
+
+export interface BlockchainDashboardStatus {
+  wallet: BlockchainWalletStatus;
+  ready_count: number;
+  grace_count: number;
+  failed_count: number;
+  total_pending: number;
+  pending_orders: BlockchainPendingOrder[];
+}
+
+export interface BlockchainBatchResult {
+  order_id: string;
+  table_number: number;
+  success: boolean;
+  tx_hash?: string;
+  error_code?: string;
+  error?: string;
+}
+
+export interface BlockchainBatchResponse {
+  total_requested: number;
+  succeeded: number;
+  failed: number;
+  stopped_by_gas: boolean;
+  message: string;
+  results: BlockchainBatchResult[];
+}
+
+export const getBlockchainStatus = async (token: string): Promise<BlockchainDashboardStatus> => {
+  const config = { headers: { Authorization: `Bearer ${token}` } };
+  const response = await axios.get(`${API_URL}/blockchain/status`, config);
+  return response.data;
+};
+
+export const notarizeBatch = async (token: string, orderIds: string[]): Promise<BlockchainBatchResponse> => {
+  const config = { headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } };
+  const response = await axios.post(`${API_URL}/blockchain/notarize-batch`, { order_ids: orderIds }, config);
+  return response.data;
+};
+
 // --- API de Transferencias Bancarias ---
 export interface BankTransfer {
   id: string;

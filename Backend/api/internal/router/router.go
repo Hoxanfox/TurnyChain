@@ -89,6 +89,8 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	orders.Put("/:id/edit", orderHandler.EditOrder)                                                                          // Nueva ruta para edición granular
 	orders.Post("/:id/notarize-now", orderHandler.NotarizeOrderNow)                                                          // Ruta para notarización inmediata
 	orders.Get("/blockchain/pending-count", orderHandler.GetPendingBlockchainOrderCount)                                     // Conteo de órdenes por notarizar
+	orders.Get("/blockchain/status", orderHandler.GetBlockchainDashboard)                                                    // Wallet/gas + cola de comandas por notarizar
+	orders.Post("/blockchain/notarize-batch", orderHandler.NotarizeBatch)                                                    // Notarización en lote
 	orders.Post("/:id/link", orderHandler.LinkOrder)                                                                         // Nueva ruta para vincular órdenes
 	orders.Post("/:id/proof", middleware.CashSessionMiddleware(cashRegisterRepo), orderHandler.UploadPaymentProof)           // Ruta existente para 1 solo pago
 	orders.Post("/:id/split-payments", middleware.CashSessionMiddleware(cashRegisterRepo), orderHandler.UploadSplitPayments) // Nueva ruta para multiples pagos
@@ -180,6 +182,10 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	// Rutas de Backup (sin incluir órdenes)
 	backup := protected.Group("/backup")
 	backup.Get("/catalog", backupHandler.ExportCatalogBackup)
+	// Respaldo y recuperación de comandas notarizadas en blockchain (admin)
+	backup.Get("/blockchain/preview", backupHandler.PreviewBlockchainBackup)
+	backup.Get("/blockchain/export", backupHandler.ExportBlockchainBackup)
+	backup.Post("/blockchain/restore", backupHandler.RestoreBlockchainBackup)
 
 	// Rutas de Control de Caja
 	cashRegister := protected.Group("/cash-register")

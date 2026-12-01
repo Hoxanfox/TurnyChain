@@ -4,25 +4,34 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type BackupService interface {
 	ExportCatalogBackup() (*domain.CatalogBackup, error)
 	ImportCatalogBackup(backup *domain.CatalogBackup) (*domain.CatalogRestoreResult, error)
+	// PreviewBlockchainOrders escanea los eventos del contrato, desencripta las facturas
+	// y las compara contra la BD local (existen / faltan).
+	PreviewBlockchainOrders(fromBlock, toBlock *uint64) (*domain.BlockchainOrdersBackup, error)
+	// RestoreBlockchainOrders inserta en la BD local las comandas que están en el
+	// backup (leído de la blockchain o subido como archivo JSON).
+	RestoreBlockchainOrders(backup *domain.BlockchainOrdersBackup) (*domain.BlockchainOrdersRestoreResult, error)
 }
 
 type backupService struct {
-	db *sql.DB
+	db         *sql.DB
+	blockchain BlockchainService
 }
 
-func NewBackupService(db *sql.DB) BackupService {
-	return &backupService{db: db}
+func NewBackupService(db *sql.DB, blockchain BlockchainService) BackupService {
+	return &backupService{db: db, blockchain: blockchain}
 }
 
 func (s *backupService) ExportCatalogBackup() (*domain.CatalogBackup, error) {
@@ -494,4 +503,376 @@ func (s *backupService) getAccompanimentIDsByMenuItem() (map[uuid.UUID][]uuid.UU
 	}
 
 	return rel, nil
+}
+
+// ============================================================
+// Respaldo y recuperación de comandas desde Blockchain
+// ============================================================
+
+const blockchainScanPageSize = uint64(5000)
+
+// PreviewBlockchainOrders escanea los eventos InvoiceSecured del contrato por bloques
+// paginados, desencripta cada factura, valida su integridad y las compara contra la BD local.
+func (s *backupService) PreviewBlockchainOrders(fromBlock, toBlock *uint64) (*domain.BlockchainOrdersBackup, error) {
+	if s.blockchain == nil {
+		return nil, errors.New("servicio de blockchain no disponible (falta configurar RPC, wallet o contrato)")
+	}
+
+	contractAddr, chainID := s.blockchain.ChainInfo()
+
+	latest, err := s.blockchain.LatestBlockNumber()
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo leer el último bloque de la red: %w", err)
+	}
+
+	start := uint64(0)
+	if fromBlock != nil {
+		start = *fromBlock
+	}
+	end := latest
+	if toBlock != nil && *toBlock < latest {
+		end = *toBlock
+	}
+	if start > end {
+		return nil, errors.New("el bloque inicial es mayor al bloque final")
+	}
+
+	all := make([]domain.NotarizedBlockchainLog, 0)
+	for cursor := start; cursor <= end; {
+		pageEnd := cursor + blockchainScanPageSize - 1
+		if pageEnd > end {
+			pageEnd = end
+		}
+		logs, pageErr := s.blockchain.FetchNotarizedInvoices(new(big.Int).SetUint64(cursor), new(big.Int).SetUint64(pageEnd))
+		if pageErr != nil {
+			return nil, fmt.Errorf("error leyendo bloques %d-%d: %w", cursor, pageEnd, pageErr)
+		}
+		all = append(all, logs...)
+		cursor = pageEnd + 1
+	}
+
+	// Cruzar contra la BD local para saber cuáles existen y cuáles faltan
+	orderIDs := make([]string, 0, len(all))
+	for _, entry := range all {
+		if entry.Invoice != nil {
+			orderIDs = append(orderIDs, entry.Invoice.OrderID.String())
+		}
+	}
+	existing, err := s.getExistingOrderIDs(orderIDs)
+	if err != nil {
+		return nil, fmt.Errorf("error consultando órdenes existentes: %w", err)
+	}
+
+	backup := &domain.BlockchainOrdersBackup{
+		Version:         "blockchain-orders-backup-v1",
+		GeneratedAt:     time.Now().UTC(),
+		ContractAddress: contractAddr,
+		ChainID:         chainID,
+		TotalOnChain:    len(all),
+		Invoices:        all,
+	}
+
+	for i := range all {
+		if all[i].DecryptError != "" || all[i].Invoice == nil {
+			backup.DecryptErrors++
+			continue
+		}
+		if existing[all[i].Invoice.OrderID] {
+			all[i].ExistsInDB = true
+			backup.ExistingInDB++
+		} else {
+			backup.MissingInDB++
+		}
+	}
+
+	return backup, nil
+}
+
+func (s *backupService) getExistingOrderIDs(ids []string) (map[uuid.UUID]bool, error) {
+	existing := make(map[uuid.UUID]bool)
+	if len(ids) == 0 {
+		return existing, nil
+	}
+
+	rows, err := s.db.Query(`SELECT id FROM orders WHERE id = ANY($1)`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		existing[id] = true
+	}
+	return existing, nil
+}
+
+// RestoreBlockchainOrders reconstruye en la BD local las comandas que están en el backup
+// (de la blockchain o de un archivo JSON) y aún no existen. Nunca duplica: usa ON CONFLICT.
+func (s *backupService) RestoreBlockchainOrders(backup *domain.BlockchainOrdersBackup) (*domain.BlockchainOrdersRestoreResult, error) {
+	if backup == nil || len(backup.Invoices) == 0 {
+		return nil, errors.New("no hay comandas para restaurar")
+	}
+
+	result := &domain.BlockchainOrdersRestoreResult{
+		TotalProcessed: len(backup.Invoices),
+		Warnings:       make([]string, 0),
+	}
+
+	// Determinar cuáles ya existen en la BD local
+	orderIDs := make([]string, 0, len(backup.Invoices))
+	for _, entry := range backup.Invoices {
+		if entry.Invoice != nil {
+			orderIDs = append(orderIDs, entry.Invoice.OrderID.String())
+		}
+	}
+	existing, err := s.getExistingOrderIDs(orderIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	rollback := func(cause error) (*domain.BlockchainOrdersRestoreResult, error) {
+		_ = tx.Rollback()
+		return nil, cause
+	}
+
+	recoveredCategoryID, err := ensureRecoveredCategory(tx)
+	if err != nil {
+		return rollback(err)
+	}
+
+	for _, entry := range backup.Invoices {
+		if entry.Invoice == nil || entry.DecryptError != "" {
+			result.DecryptFailed++
+			result.Warnings = append(result.Warnings, fmt.Sprintf("Tx %s: no se pudo leer la factura (%s)", entry.TxHash, entry.DecryptError))
+			continue
+		}
+		invoice := entry.Invoice
+
+		// La integridad SIEMPRE se verifica en el servidor: no confiamos en el campo
+		// hash_verified que viaja en el archivo.
+		if !invoice.VerifyHash() {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("Comanda %s: el hash de integridad NO coincide, se omite por seguridad", invoice.OrderID))
+			continue
+		}
+
+		if existing[invoice.OrderID] {
+			result.OrdersSkipped++
+			continue
+		}
+
+		// 1. Asegurar usuarios (mesero y cajero) — sin ellos la FK de orders fallaría
+		if err := ensureUser(tx, invoice.WaiterID, invoice.WaiterName, "mesero"); err != nil {
+			return rollback(fmt.Errorf("comanda %s: error creando mesero: %w", invoice.OrderID, err))
+		}
+		if invoice.CashierID != nil {
+			if err := ensureUser(tx, *invoice.CashierID, "cajero_restaurado", "cajero"); err != nil {
+				return rollback(fmt.Errorf("comanda %s: error creando cajero: %w", invoice.OrderID, err))
+			}
+		}
+
+		// 2. Asegurar la mesa
+		tableID, err := ensureTable(tx, invoice.TableNumber)
+		if err != nil {
+			return rollback(fmt.Errorf("comanda %s: error creando mesa %d: %w", invoice.OrderID, invoice.TableNumber, err))
+		}
+
+		// 3. Insertar la orden (nunca duplica)
+		var cashierID interface{}
+		if invoice.CashierID != nil {
+			cashierID = *invoice.CashierID
+		}
+		ts := invoice.Timestamp
+		if ts.IsZero() {
+			ts = time.Now().UTC()
+		}
+		insertResult, err := tx.Exec(`
+			INSERT INTO orders (id, waiter_id, cashier_id, table_id, table_number, status, total, order_type, created_at, updated_at, blockchain_tx_hash, blockchain_attempts)
+			VALUES ($1, $2, $3, $4, $5, 'pagado', $6, 'mesa', $7, $8, $9, 1)
+			ON CONFLICT (id) DO NOTHING`,
+			invoice.OrderID, invoice.WaiterID, cashierID, tableID, invoice.TableNumber, invoice.Total, ts, ts, entry.TxHash,
+		)
+		if err != nil {
+			return rollback(fmt.Errorf("comanda %s: error insertando orden: %w", invoice.OrderID, err))
+		}
+		if affected, _ := insertResult.RowsAffected(); affected == 0 {
+			result.OrdersSkipped++
+			continue
+		}
+
+		// 4. Insertar los items de la comanda
+		for _, item := range invoice.Items {
+			if err := ensureMenuItem(tx, item.MenuItemID, item.MenuItemName, item.PriceAtOrder, recoveredCategoryID); err != nil {
+				return rollback(fmt.Errorf("comanda %s: error creando plato %s: %w", invoice.OrderID, item.MenuItemID, err))
+			}
+
+			customizations, err := buildCustomizations(tx, item)
+			if err != nil {
+				return rollback(fmt.Errorf("comanda %s: error reconstruyendo personalización: %w", invoice.OrderID, err))
+			}
+
+			_, err = tx.Exec(
+				`INSERT INTO order_items (order_id, menu_item_id, quantity, price_at_order, notes, customizations, is_takeout) VALUES ($1, $2, $3, $4, $5, $6, false)`,
+				invoice.OrderID, item.MenuItemID, item.Quantity, item.PriceAtOrder, item.Notes, customizations,
+			)
+			if err != nil {
+				return rollback(fmt.Errorf("comanda %s: error insertando item %s: %w", invoice.OrderID, item.MenuItemID, err))
+			}
+			result.ItemsRestored++
+		}
+
+		result.OrdersRestored++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+func ensureRecoveredCategory(tx *sql.Tx) (uuid.UUID, error) {
+	const name = "Recuperado (Blockchain)"
+	var id uuid.UUID
+
+	err := tx.QueryRow(`SELECT id FROM categories WHERE name = $1`, name).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if err != sql.ErrNoRows {
+		return uuid.Nil, err
+	}
+
+	err = tx.QueryRow(`INSERT INTO categories (name, station_id) VALUES ($1, NULL) RETURNING id`, name).Scan(&id)
+	return id, err
+}
+
+// ensureUser crea un usuario placeholder si el ID no existe (para no violar las FK de orders).
+// El password_hash no corresponde a ninguna contraseña real: ese usuario no podrá iniciar sesión.
+func ensureUser(tx *sql.Tx, id uuid.UUID, name, role string) error {
+	var foundID uuid.UUID
+	if err := tx.QueryRow(`SELECT id FROM users WHERE id = $1`, id).Scan(&foundID); err == nil {
+		return nil
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+
+	username := strings.TrimSpace(name)
+	if username == "" {
+		username = "restaurado_" + id.String()[:8]
+	} else {
+		// Evitar colisión de username único con otro usuario distinto
+		var clashID uuid.UUID
+		if err := tx.QueryRow(`SELECT id FROM users WHERE username = $1`, username).Scan(&clashID); err == nil && clashID != id {
+			username = username + "_" + id.String()[:8]
+		} else if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+	}
+
+	_, err := tx.Exec(
+		`INSERT INTO users (id, username, password_hash, role, is_active) VALUES ($1, $2, 'blockchain-restaurado-sin-login', $3, true) ON CONFLICT (id) DO NOTHING`,
+		id, username, role,
+	)
+	return err
+}
+
+func ensureTable(tx *sql.Tx, tableNumber int) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(`SELECT id FROM tables WHERE table_number = $1`, tableNumber).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if err != sql.ErrNoRows {
+		return uuid.Nil, err
+	}
+	err = tx.QueryRow(`INSERT INTO tables (table_number, is_active) VALUES ($1, true) RETURNING id`, tableNumber).Scan(&id)
+	return id, err
+}
+
+func ensureMenuItem(tx *sql.Tx, id uuid.UUID, name string, price float64, categoryID uuid.UUID) error {
+	var foundID uuid.UUID
+	if err := tx.QueryRow(`SELECT id FROM menu_items WHERE id = $1`, id).Scan(&foundID); err == nil {
+		return nil
+	} else if err != sql.ErrNoRows {
+		return err
+	}
+
+	if strings.TrimSpace(name) == "" {
+		name = "Plato restaurado"
+	}
+	_, err := tx.Exec(
+		`INSERT INTO menu_items (id, name, description, price, category_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+		id, name, "Restaurado desde blockchain", price, categoryID,
+	)
+	return err
+}
+
+// buildCustomizations reconstruye los ingredientes/acompañamientos del item, creando
+// registros placeholder solo si no existen en la BD local.
+func buildCustomizations(tx *sql.Tx, item domain.BlockchainItem) (domain.Customizations, error) {
+	custom := domain.Customizations{
+		ActiveIngredients:      make([]domain.Ingredient, 0, len(item.ActiveIngredientsIDs)),
+		SelectedAccompaniments: make([]domain.Accompaniment, 0, len(item.SelectedAccompanimentsIDs)),
+	}
+
+	for _, ingID := range item.ActiveIngredientsIDs {
+		name, err := ensureIngredient(tx, ingID)
+		if err != nil {
+			return custom, err
+		}
+		custom.ActiveIngredients = append(custom.ActiveIngredients, domain.Ingredient{ID: ingID, Name: name})
+	}
+
+	for _, accID := range item.SelectedAccompanimentsIDs {
+		name, price, err := ensureAccompaniment(tx, accID)
+		if err != nil {
+			return custom, err
+		}
+		custom.SelectedAccompaniments = append(custom.SelectedAccompaniments, domain.Accompaniment{ID: accID, Name: name, Price: price})
+	}
+
+	return custom, nil
+}
+
+func ensureIngredient(tx *sql.Tx, id uuid.UUID) (string, error) {
+	var name string
+	err := tx.QueryRow(`SELECT name FROM ingredients WHERE id = $1`, id).Scan(&name)
+	if err == nil {
+		return name, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
+
+	name = "Recuperado (" + id.String()[:8] + ")"
+	if _, err := tx.Exec(`INSERT INTO ingredients (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func ensureAccompaniment(tx *sql.Tx, id uuid.UUID) (string, float64, error) {
+	var name string
+	var price float64
+	err := tx.QueryRow(`SELECT name, price FROM accompaniments WHERE id = $1`, id).Scan(&name, &price)
+	if err == nil {
+		return name, price, nil
+	}
+	if err != sql.ErrNoRows {
+		return "", 0, err
+	}
+
+	name = "Recuperado (" + id.String()[:8] + ")"
+	if _, err := tx.Exec(`INSERT INTO accompaniments (id, name, price) VALUES ($1, $2, 0) ON CONFLICT (id) DO NOTHING`, id, name); err != nil {
+		return "", 0, err
+	}
+	return name, 0, nil
 }

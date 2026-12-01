@@ -423,7 +423,8 @@ const CashierDashboard: React.FC = () => {
       <BlockchainStatusModal
         isOpen={isBlockchainModalOpen}
         onClose={() => setIsBlockchainModalOpen(false)}
-        pendingCount={cashierLogic.pendingBlockchainCount}
+        token={cashierLogic.token}
+        onChanged={cashierLogic.refreshPendingBlockchainCount}
       />
 
       <BrebTransfersPanel

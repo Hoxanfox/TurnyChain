@@ -71,7 +71,10 @@ type Order struct {
 	PaymentProofPath *string        `json:"payment_proof_path,omitempty" db:"payment_proof_path"`
 	Payments         []Payment      `json:"payments,omitempty"` // Arreglo de pagos múltiples (Split Payments)
 	LinkedTransfers  []BankTransfer `json:"linked_transfers,omitempty" db:"-"` // Transferencias bancarias asociadas
-	BlockchainTxHash *string        `json:"blockchain_tx_hash,omitempty" db:"blockchain_tx_hash"`
+	BlockchainTxHash        *string        `json:"blockchain_tx_hash,omitempty" db:"blockchain_tx_hash"`
+	BlockchainAttempts      int            `json:"blockchain_attempts" db:"blockchain_attempts"`
+	BlockchainLastError     *string        `json:"blockchain_last_error,omitempty" db:"blockchain_last_error"`
+	BlockchainLastAttemptAt *time.Time     `json:"blockchain_last_attempt_at,omitempty" db:"blockchain_last_attempt_at"`
 	// Estado de impresión de comandas
 	PrintStatus        string     `json:"print_status" db:"print_status"`
 	PrintAttempts      int        `json:"print_attempts" db:"print_attempts"`

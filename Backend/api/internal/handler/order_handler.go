@@ -808,3 +808,57 @@ func (h *OrderHandler) GetPendingBlockchainOrderCount(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{"count": count})
 }
+
+// GetBlockchainDashboard devuelve la salud de la wallet (gas/conexión) y las comandas
+// pendientes por notarizar con sus errores, para la herramienta del cajero.
+func (h *OrderHandler) GetBlockchainDashboard(c *fiber.Ctx) error {
+	userRole, ok := c.Locals("user_role").(string)
+	if !ok || (userRole != "admin" && userRole != "cajero") {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "No tienes permisos"})
+	}
+
+	status, err := h.orderService.GetBlockchainDashboardStatus()
+	if err != nil {
+		log.Printf("[blockchain] error consultando dashboard: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "No se pudo consultar el estado de blockchain"})
+	}
+
+	return c.JSON(status)
+}
+
+// NotarizeBatch notariza en lote las comandas seleccionadas por el cajero.
+func (h *OrderHandler) NotarizeBatch(c *fiber.Ctx) error {
+	userRole, ok := c.Locals("user_role").(string)
+	if !ok || (userRole != "admin" && userRole != "cajero") {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "No tienes permisos para esta acción"})
+	}
+
+	var body struct {
+		OrderIDs []string `json:"order_ids"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Cuerpo de la petición inválido"})
+	}
+	if len(body.OrderIDs) == 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Debes seleccionar al menos una comanda"})
+	}
+	if len(body.OrderIDs) > 100 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Máximo 100 comandas por lote"})
+	}
+
+	ids := make([]uuid.UUID, 0, len(body.OrderIDs))
+	for _, raw := range body.OrderIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "ID de comanda inválido: " + raw})
+		}
+		ids = append(ids, id)
+	}
+
+	resp, err := h.orderService.NotarizeBatch(ids)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return c.JSON(resp)
+}
