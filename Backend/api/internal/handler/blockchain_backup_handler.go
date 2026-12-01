@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -22,13 +23,19 @@ import (
 type BlockchainBackupHandler struct {
 	probeService  service.BlockchainProbeService
 	backupService service.BlockchainBackupService
+	scanService   service.BlockchainScanService
 }
 
 func NewBlockchainBackupHandler(
 	probeService service.BlockchainProbeService,
 	backupService service.BlockchainBackupService,
+	scanService service.BlockchainScanService,
 ) *BlockchainBackupHandler {
-	return &BlockchainBackupHandler{probeService: probeService, backupService: backupService}
+	return &BlockchainBackupHandler{
+		probeService:  probeService,
+		backupService: backupService,
+		scanService:   scanService,
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -133,6 +140,94 @@ func (h *BlockchainBackupHandler) GetInvoice(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(rec)
+}
+
+// ---------------------------------------------------------------------------
+// Fase 2: barrido de la cadena
+// ---------------------------------------------------------------------------
+
+// StartScan lanza el barrido de la cadena para poblar el cache de comandas.
+//
+// Body (JSON, todo opcional):
+//   - mode: "all" (descubre la ventana de actividad) o "range" (bloques explícitos)
+//   - from_block / to_block: solo con mode = "range"
+//   - window, parallelism: ajuste fino
+//   - resume: continúa desde el cursor guardado si el rango coincide
+func (h *BlockchainBackupHandler) StartScan(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can scan blockchain backups"})
+	}
+
+	var req domain.BlockchainScanRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Body inválido: " + err.Error()})
+		}
+	}
+
+	progress, err := h.scanService.StartScan(req)
+	if err != nil {
+		return scanErrorResponse(c, err)
+	}
+
+	return c.Status(fiber.StatusAccepted).JSON(progress)
+}
+
+// PauseScan detiene el barrido al terminar la ventana actual y guarda el cursor.
+func (h *BlockchainBackupHandler) PauseScan(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can control blockchain scans"})
+	}
+	progress, err := h.scanService.PauseScan()
+	if err != nil {
+		return scanErrorResponse(c, err)
+	}
+	return c.JSON(progress)
+}
+
+// ResumeScan continúa un barrido en pausa.
+func (h *BlockchainBackupHandler) ResumeScan(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can control blockchain scans"})
+	}
+	progress, err := h.scanService.ResumeScan()
+	if err != nil {
+		return scanErrorResponse(c, err)
+	}
+	return c.JSON(progress)
+}
+
+// CancelScan detiene el barrido conservando el cursor para poder reanudarlo.
+func (h *BlockchainBackupHandler) CancelScan(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can control blockchain scans"})
+	}
+	progress, err := h.scanService.CancelScan()
+	if err != nil {
+		return scanErrorResponse(c, err)
+	}
+	return c.JSON(progress)
+}
+
+// ScanProgress devuelve el estado actual del barrido (fallback si no hay WS).
+func (h *BlockchainBackupHandler) ScanProgress(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can read blockchain scans"})
+	}
+	return c.JSON(h.scanService.Progress())
+}
+
+// scanErrorResponse traduce los errores de dominio del escaneo a HTTP.
+func scanErrorResponse(c *fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, service.ErrScanAlreadyRunning), errors.Is(err, service.ErrScanNotRunning):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, service.ErrNoScanSources):
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": err.Error()})
+	default:
+		log.Printf("[blockchain-scan] error de API: %v", err)
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 }
 
 // ---------------------------------------------------------------------------

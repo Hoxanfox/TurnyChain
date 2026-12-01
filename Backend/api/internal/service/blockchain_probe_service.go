@@ -299,6 +299,14 @@ type scanPlanInput struct {
 // probeLimits mide el mayor rango de bloques que el RPC acepta por llamada y la
 // mayor cantidad de logs observada en una llamada exitosa.
 func (s *blockchainProbeService) probeLimits(ctx context.Context, latest uint64) (domain.BlockchainProbeLimits, int) {
+	return MeasureLogLimits(ctx, s.reader, latest)
+}
+
+// MeasureLogLimits mide el mayor rango de bloques que un lector acepta por
+// llamada. Es independiente del proveedor concreto: puede aplicarse a cada nodo
+// RPC del barrido multi-proveedor para repartir la carga según lo que cada uno
+// realmente tolera (nada de límites supuestos).
+func MeasureLogLimits(ctx context.Context, reader BlockchainLogReader, latest uint64) (domain.BlockchainProbeLimits, int) {
 	limits := domain.BlockchainProbeLimits{MaxBlockRange: 1}
 	calls := 0
 
@@ -322,7 +330,7 @@ func (s *blockchainProbeService) probeLimits(ctx context.Context, latest uint64)
 		if to > latest {
 			to = latest
 		}
-		logs, err := s.reader.FetchNotarizedInvoices(new(big.Int).SetUint64(base), new(big.Int).SetUint64(to))
+		logs, err := reader.FetchNotarizedInvoices(new(big.Int).SetUint64(base), new(big.Int).SetUint64(to))
 		calls++
 		if err != nil {
 			if isBlockRangeLimitError(err) {
