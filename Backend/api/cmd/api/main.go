@@ -155,12 +155,13 @@ func main() {
 	printerHandler := handler.NewPrinterHandler(printerService)
 	kitchenTicketHandler := handler.NewKitchenTicketHandler(kitchenTicketService)
 	backupHandler := handler.NewBackupHandler(backupService)
-	// Respaldo/recuperación de comandas desde blockchain: reconocimiento (Fase 0)
-	// y "backup vivo" cacheado en la BD (Fase 1).
+	// Respaldo/recuperación de comandas desde blockchain: reconocimiento (Fase 0),
+	// "backup vivo" cacheado en la BD (Fase 1) y barrido de la cadena (Fase 2).
 	blockchainInvoiceRepo := repository.NewBlockchainInvoiceRepository(db)
 	blockchainBackupService := service.NewBlockchainBackupService(blockchainInvoiceRepo)
 	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, service.LoadProbeConfigFromEnv())
-	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService)
+	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainBackupService, blockchainProbeService, wsHub)
+	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
 	settingHandler := handler.NewSettingHandler(settingService)
 	bankTransferHandler := handler.NewBankTransferHandler(bankTransferService, wsHub)
@@ -250,6 +251,13 @@ func main() {
 	app.Get("/api/blockchain/backup/status", middleware.Protected(sessionRepo), blockchainBackupHandler.Status)
 	app.Get("/api/blockchain/backup/invoices", middleware.Protected(sessionRepo), blockchainBackupHandler.ListInvoices)
 	app.Get("/api/blockchain/backup/invoices/:orderId", middleware.Protected(sessionRepo), blockchainBackupHandler.GetInvoice)
+
+	// Fase 2: barrido de la cadena (multi-proveedor, reanudable, con progreso).
+	app.Post("/api/blockchain/backup/scan", middleware.Protected(sessionRepo), blockchainBackupHandler.StartScan)
+	app.Post("/api/blockchain/backup/scan/pause", middleware.Protected(sessionRepo), blockchainBackupHandler.PauseScan)
+	app.Post("/api/blockchain/backup/scan/resume", middleware.Protected(sessionRepo), blockchainBackupHandler.ResumeScan)
+	app.Post("/api/blockchain/backup/scan/cancel", middleware.Protected(sessionRepo), blockchainBackupHandler.CancelScan)
+	app.Get("/api/blockchain/backup/scan/progress", middleware.Protected(sessionRepo), blockchainBackupHandler.ScanProgress)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
