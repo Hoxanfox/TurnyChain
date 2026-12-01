@@ -1374,7 +1374,9 @@ func (r *orderRepository) GetProductSalesStats(start time.Time, end time.Time) (
 	}
 	defer rows.Close()
 
-	var stats []domain.ProductSalesStat
+	// make(...) en lugar de var: un slice nil se serializa como JSON null y
+	// rompe el frontend (productData.slice) cuando no hay ventas en el periodo.
+	stats := make([]domain.ProductSalesStat, 0)
 	for rows.Next() {
 		var stat domain.ProductSalesStat
 		if err := rows.Scan(&stat.ProductID, &stat.ProductName, &stat.CategoryName, &stat.TotalQuantity, &stat.TotalRevenue); err != nil {

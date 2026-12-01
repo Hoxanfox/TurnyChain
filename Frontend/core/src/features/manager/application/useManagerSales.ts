@@ -92,10 +92,12 @@ export const useManagerSales = () => {
         getYearlySales(),
         getProductSales(selectedMonth),
       ]);
-      setDailyData(trimToRecordedRange(fillMonthDays(daily, selectedMonth)));
-      setMonthlyData(fillRecentMonths(monthly));
-      setYearlyData(yearly);
-      setProductData(products);
+      // Algunos endpoints devuelven null (slice nil en Go) cuando no hay
+      // filas: normalizar a [] para no romper .slice() en el render.
+      setDailyData(trimToRecordedRange(fillMonthDays(daily || [], selectedMonth)));
+      setMonthlyData(fillRecentMonths(monthly || []));
+      setYearlyData(yearly || []);
+      setProductData(products || []);
       setError(null);
     } catch (err) {
       console.error('Error loading manager sales', err);
