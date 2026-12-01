@@ -161,7 +161,8 @@ func main() {
 	blockchainBackupService := service.NewBlockchainBackupService(blockchainInvoiceRepo)
 	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, service.LoadProbeConfigFromEnv())
 	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainBackupService, blockchainProbeService, wsHub)
-	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService)
+	blockchainRestoreService := service.NewBlockchainRestoreService(db, blockchainInvoiceRepo)
+	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService, blockchainRestoreService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
 	settingHandler := handler.NewSettingHandler(settingService)
 	bankTransferHandler := handler.NewBankTransferHandler(bankTransferService, wsHub)
@@ -258,6 +259,9 @@ func main() {
 	app.Post("/api/blockchain/backup/scan/resume", middleware.Protected(sessionRepo), blockchainBackupHandler.ResumeScan)
 	app.Post("/api/blockchain/backup/scan/cancel", middleware.Protected(sessionRepo), blockchainBackupHandler.CancelScan)
 	app.Get("/api/blockchain/backup/scan/progress", middleware.Protected(sessionRepo), blockchainBackupHandler.ScanProgress)
+
+	// Fase 3: restauración idempotente desde el cache de respaldo.
+	app.Post("/api/blockchain/backup/restore", middleware.Protected(sessionRepo), blockchainBackupHandler.Restore)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
