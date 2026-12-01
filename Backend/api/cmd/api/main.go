@@ -72,6 +72,9 @@ func main() {
 	if err := applySupplierInvoiceMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de cuentas por pagar: %v", err)
 	}
+	if err := applyBlockchainBackupMigrations(db); err != nil {
+		log.Fatalf("Error aplicando migraciones de respaldo blockchain: %v", err)
+	}
 
 	wsHub := wshub.NewHub()
 	go wsHub.Run()
@@ -152,9 +155,12 @@ func main() {
 	printerHandler := handler.NewPrinterHandler(printerService)
 	kitchenTicketHandler := handler.NewKitchenTicketHandler(kitchenTicketService)
 	backupHandler := handler.NewBackupHandler(backupService)
-	// Fase 0 del plan de recuperación de comandas: reconocimiento de la blockchain.
+	// Respaldo/recuperación de comandas desde blockchain: reconocimiento (Fase 0)
+	// y "backup vivo" cacheado en la BD (Fase 1).
+	blockchainInvoiceRepo := repository.NewBlockchainInvoiceRepository(db)
+	blockchainBackupService := service.NewBlockchainBackupService(blockchainInvoiceRepo)
 	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, service.LoadProbeConfigFromEnv())
-	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService)
+	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
 	settingHandler := handler.NewSettingHandler(settingService)
 	bankTransferHandler := handler.NewBankTransferHandler(bankTransferService, wsHub)
@@ -239,6 +245,11 @@ func main() {
 	// actividad del contrato y plan de barrido estimado).
 	app.Get("/api/blockchain/backup/probe", middleware.Protected(sessionRepo), blockchainBackupHandler.Probe)
 	app.Post("/api/blockchain/backup/probe", middleware.Protected(sessionRepo), blockchainBackupHandler.Probe)
+
+	// Fase 1: estado y contenido del "backup vivo" de comandas notarizadas.
+	app.Get("/api/blockchain/backup/status", middleware.Protected(sessionRepo), blockchainBackupHandler.Status)
+	app.Get("/api/blockchain/backup/invoices", middleware.Protected(sessionRepo), blockchainBackupHandler.ListInvoices)
+	app.Get("/api/blockchain/backup/invoices/:orderId", middleware.Protected(sessionRepo), blockchainBackupHandler.GetInvoice)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
@@ -686,6 +697,56 @@ func applySupplierInvoiceMigrations(db *sql.DB) error {
 		if _, err := db.Exec(statement); err != nil { return err }
 	}
 	log.Println("Migraciones verificadas: supplier_invoices, supplier_invoice_payments")
+	return nil
+}
+
+// applyBlockchainBackupMigrations crea el "backup vivo" de comandas notarizadas
+// (blockchain_invoices) y el cursor del escaneo de la cadena
+// (blockchain_scan_state). Ambas tablas son aditivas y no alteran ninguna
+// funcionalidad existente.
+func applyBlockchainBackupMigrations(db *sql.DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS blockchain_invoices (
+			tx_hash text PRIMARY KEY,
+			order_id uuid NULL,
+			block_number bigint NOT NULL DEFAULT 0,
+			block_hash text NULL,
+			block_time timestamptz NULL,
+			invoice_json jsonb NULL,
+			hash_verified boolean NOT NULL DEFAULT false,
+			decrypt_error text NULL,
+			encrypted_raw text NULL,
+			total numeric(12, 2) NOT NULL DEFAULT 0,
+			table_number integer NOT NULL DEFAULT 0,
+			waiter_name text NOT NULL DEFAULT '',
+			source varchar(20) NOT NULL DEFAULT 'scan',
+			discovered_at timestamptz NOT NULL DEFAULT now()
+		)`,
+		`CREATE INDEX IF NOT EXISTS blockchain_invoices_order_idx ON blockchain_invoices (order_id)`,
+		`CREATE INDEX IF NOT EXISTS blockchain_invoices_block_idx ON blockchain_invoices (block_number)`,
+		`CREATE INDEX IF NOT EXISTS blockchain_invoices_discovered_idx ON blockchain_invoices (discovered_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS blockchain_scan_state (
+			id varchar(40) PRIMARY KEY,
+			chain_id bigint NULL,
+			contract_address text NULL,
+			from_block bigint NULL,
+			to_block bigint NULL,
+			last_scanned_block bigint NULL,
+			status varchar(20) NOT NULL DEFAULT 'idle',
+			logs_found integer NOT NULL DEFAULT 0,
+			errors integer NOT NULL DEFAULT 0,
+			started_at timestamptz NULL,
+			updated_at timestamptz NOT NULL DEFAULT now()
+		)`,
+	}
+
+	for _, stmt := range statements {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+
+	log.Println("Migraciones de respaldo blockchain verificadas: blockchain_invoices, blockchain_scan_state")
 	return nil
 }
 
