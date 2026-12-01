@@ -98,6 +98,13 @@ export const useWebSockets = () => {
           window.dispatchEvent(new Event('attendance_updated'));
         }
 
+        // Progreso del escaneo de blockchain para el asistente de recuperación
+        // de comandas (Fase 4). Se reenvía como evento DOM para no acoplar el
+        // hook global al panel concreto.
+        if (message.type === 'BLOCKCHAIN_SCAN_PROGRESS') {
+          window.dispatchEvent(new CustomEvent('blockchain_scan_progress', { detail: message.payload }));
+        }
+
         // Lógica para el menú
         if (message.type === 'MENU_ITEM_ADDED') {
           dispatch(menuItemAdded(message.payload as MenuItem));
