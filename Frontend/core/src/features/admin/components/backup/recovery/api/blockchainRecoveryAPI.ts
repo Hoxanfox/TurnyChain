@@ -197,6 +197,29 @@ export interface RestoreResponse {
   result: RestoreResult;
 }
 
+export interface BackupImportResult {
+  records_read: number;
+  records_saved: number;
+  invalid_lines: number;
+  gzipped: boolean;
+  seconds: number;
+}
+
+export interface BackupVerifyResult {
+  checked: number;
+  valid: number;
+  hash_invalid: number;
+  unreadable: number;
+  updated: number;
+  seconds: number;
+  warnings?: string[];
+}
+
+export interface ImportResponse {
+  message: string;
+  result: BackupImportResult;
+}
+
 // ---------------------------------------------------------------------------
 // Llamadas
 // ---------------------------------------------------------------------------
@@ -265,6 +288,31 @@ export const getScanProgress = async (token: string): Promise<ScanProgress> => {
 export const restoreInvoices = async (token: string, req: RestoreRequest = {}): Promise<RestoreResponse> => {
   const response = await axios.post(withBaseURL(`${API_URL}/restore`), req, authConfig(token));
   return response.data as RestoreResponse;
+};
+
+/** Descarga el respaldo completo del cache como archivo .json.gz (streaming). */
+export const exportBackupFile = async (token: string) => {
+  return axios.get(withBaseURL(`${API_URL}/export`), {
+    ...authConfig(token),
+    responseType: 'blob' as const,
+  });
+};
+
+/** Importa un respaldo exportado (.json.gz o JSON plano). No duplica comandas. */
+export const importBackupFile = async (token: string, file: File): Promise<ImportResponse> => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await axios.post(withBaseURL(`${API_URL}/import`), formData, {
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' },
+  });
+  return response.data as ImportResponse;
+};
+
+/** Re-verifica el hash de integridad de todas las comandas cacheadas. */
+export const verifyBackup = async (token: string): Promise<BackupVerifyResult> => {
+  const response = await axios.post(withBaseURL(`${API_URL}/verify`), {}, authConfig(token));
+  return response.data as BackupVerifyResult;
 };
 
 // errMessage extrae un mensaje legible de un error de axios/fetch.

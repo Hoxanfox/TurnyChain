@@ -28,8 +28,9 @@ type BlockchainInvoiceRecord struct {
 	HashVerified bool       `json:"hash_verified"`
 	DecryptError *string    `json:"decrypt_error,omitempty"`
 	// EncryptedRaw conserva el payload cifrado original para poder reintentar el
-	// descifrado con otra clave. Nunca se expone en respuestas HTTP.
-	EncryptedRaw *string   `json:"-"`
+	// descifrado con otra clave. Es la misma ciphertext que ya está publicada en la
+	// cadena, por lo que viaja también en los archivos de respaldo exportados.
+	EncryptedRaw *string   `json:"encrypted_raw,omitempty"`
 	Total        float64   `json:"total"`
 	TableNumber  int       `json:"table_number"`
 	WaiterName   string    `json:"waiter_name"`
@@ -126,3 +127,41 @@ const (
 	InvoiceSourceReceipt = "receipt"
 	InvoiceSourceImport  = "import"
 )
+
+// BlockchainBackupFileMeta es la primera línea de un archivo de respaldo exportado.
+// Permite identificar el formato sin depender de la extensión del archivo.
+type BlockchainBackupFileMeta struct {
+	Backup          string    `json:"backup"`
+	Version         string    `json:"version"`
+	GeneratedAt     time.Time `json:"generated_at"`
+	ContractAddress string    `json:"contract_address,omitempty"`
+	ChainID         int64     `json:"chain_id,omitempty"`
+	Records         int       `json:"records"`
+}
+
+// BackupFileIdentifier marca la primera línea de un respaldo exportado.
+const BackupFileIdentifier = "blockchain-invoices"
+
+// BackupFileVersion es la versión del formato de respaldo exportado.
+const BackupFileVersion = "blockchain-invoices-v1"
+
+// BlockchainVerifyResult resume la verificación de integridad del cache local.
+type BlockchainVerifyResult struct {
+	Checked     int      `json:"checked"`
+	Valid       int      `json:"valid"`
+	HashInvalid int      `json:"hash_invalid"`
+	Unreadable  int      `json:"unreadable"`
+	// Updated es cuántos registros tenían el flag hash_verified desactualizado.
+	Updated  int      `json:"updated"`
+	Seconds  float64  `json:"seconds"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// BlockchainImportResult resume la importación de un archivo de respaldo.
+type BlockchainImportResult struct {
+	RecordsRead  int     `json:"records_read"`
+	RecordsSaved int     `json:"records_saved"`
+	InvalidLines int     `json:"invalid_lines"`
+	Gzipped      bool    `json:"gzipped"`
+	Seconds      float64 `json:"seconds"`
+}

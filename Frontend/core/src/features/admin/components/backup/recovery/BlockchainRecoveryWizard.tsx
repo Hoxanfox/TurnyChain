@@ -3,10 +3,13 @@ import { useSelector } from 'react-redux';
 import {
   FaCheckCircle,
   FaDatabase,
+  FaDownload,
   FaExclamationTriangle,
+  FaFileImport,
   FaPause,
   FaPlay,
   FaSearch,
+  FaShieldAlt,
   FaStop,
   FaSyncAlt,
 } from 'react-icons/fa';
@@ -14,14 +17,19 @@ import type { RootState } from '../../../../../app/store';
 import {
   cancelScan,
   errMessage,
+  exportBackupFile,
   getBackupStatus,
+  importBackupFile,
   listBackupInvoices,
   pauseScan,
   probeRecovery,
   restoreInvoices,
   resumeScan,
   startScan,
+  verifyBackup,
+  type BackupImportResult,
   type BackupStatus,
+  type BackupVerifyResult,
   type InvoicePage,
   type ProbeResult,
   type RestoreRequest,
@@ -88,6 +96,11 @@ const BlockchainRecoveryWizard: React.FC = () => {
   const [restoreMode, setRestoreMode] = useState<RestoreMode>('missing_only');
   const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
   const [restoring, setRestoring] = useState(false);
+
+  // Respaldo (export / import / verificación)
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [importResult, setImportResult] = useState<BackupImportResult | null>(null);
+  const [verifyResult, setVerifyResult] = useState<BackupVerifyResult | null>(null);
 
   const { progress, refresh: refreshProgress } = useBlockchainScanProgress({
     token,
@@ -266,6 +279,87 @@ const BlockchainRecoveryWizard: React.FC = () => {
   };
 
   // ---------------------------------------------------------------------------
+  // Respaldo del cache (export / import / verificación)
+  // ---------------------------------------------------------------------------
+
+  const handleExportBackup = async () => {
+    if (!token) return;
+    resetFeedback();
+    setBackupBusy(true);
+    try {
+      const response = await exportBackupFile(token);
+      const disposition = response.headers['content-disposition'] as string | undefined;
+      const match = disposition?.match(/filename="?([^"]+)"?/i);
+      const name = match?.[1] || `blockchain_invoices_${new Date().toISOString().slice(0, 10)}.json.gz`;
+
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/gzip' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(url);
+
+      setNotice('Respaldo descargado. Guardalo fuera de esta computadora (USB o nube).');
+    } catch (e: unknown) {
+      setError(errMessage(e, 'No se pudo descargar el respaldo.'));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportBackup = async (file: File) => {
+    if (!token) return;
+    resetFeedback();
+    setBackupBusy(true);
+    try {
+      const response = await importBackupFile(token, file);
+      setImportResult(response.result);
+      setNotice(response.message);
+      void loadStatus();
+      void loadInvoices();
+    } catch (e: unknown) {
+      setError(errMessage(e, 'No se pudo importar el respaldo.'));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleVerifyBackup = async () => {
+    if (!token) return;
+    resetFeedback();
+    setBackupBusy(true);
+    try {
+      setVerifyResult(await verifyBackup(token));
+      setNotice('Verificación de integridad completada.');
+    } catch (e: unknown) {
+      setError(errMessage(e, 'No se pudo verificar el respaldo.'));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const downloadRestoreReport = () => {
+    if (!restoreResult) return;
+    const report = {
+      generated_at: new Date().toISOString(),
+      mode: restoreResult.mode,
+      dry_run: restoreResult.dry_run,
+      result: restoreResult,
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `restore_report_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.URL.revokeObjectURL(url);
+  };
+
+  // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
 
@@ -389,6 +483,81 @@ const BlockchainRecoveryWizard: React.FC = () => {
               </button>
             </div>
           )}
+
+          {/* Respaldo del cache: fuera de esta máquina */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="font-semibold text-slate-800">Respaldo del cache local</h4>
+                <p className="text-sm text-slate-600">
+                  Descargá un archivo <code className="rounded bg-slate-200 px-1">.json.gz</code> con todas las
+                  comandas cacheadas y guardalo fuera de esta computadora. Podés importarlo en otra instalación
+                  sin volver a escanear la blockchain.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={handleExportBackup}
+                  disabled={backupBusy}
+                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <FaDownload /> Descargar respaldo
+                </button>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100">
+                  <FaFileImport /> Importar respaldo
+                  <input
+                    type="file"
+                    accept=".json,.gz,application/gzip,application/json"
+                    className="hidden"
+                    disabled={backupBusy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) void handleImportBackup(file);
+                      event.target.value = '';
+                    }}
+                  />
+                </label>
+
+                <button
+                  onClick={handleVerifyBackup}
+                  disabled={backupBusy}
+                  className="inline-flex items-center gap-2 rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-800 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <FaShieldAlt /> Verificar integridad
+                </button>
+              </div>
+            </div>
+
+            {importResult && (
+              <p className="mt-3 text-sm text-slate-700">
+                Importación: <strong>{formatInt(importResult.records_saved)}</strong> de{' '}
+                {formatInt(importResult.records_read)} registro(s) ·{' '}
+                {importResult.invalid_lines > 0 ? `${formatInt(importResult.invalid_lines)} línea(s) inválidas · ` : ''}
+                {importResult.gzipped ? 'archivo comprimido' : 'JSON plano'} · {importResult.seconds.toFixed(2)} s
+              </p>
+            )}
+
+            {verifyResult && (
+              <div className="mt-3 text-sm text-slate-700">
+                <p>
+                  Verificación: <strong>{formatInt(verifyResult.checked)}</strong> comprobadas ·{' '}
+                  <strong className="text-emerald-700">{formatInt(verifyResult.valid)} válidas</strong> ·{' '}
+                  <strong className="text-rose-700">{formatInt(verifyResult.hash_invalid)} con hash inválido</strong> ·{' '}
+                  {formatInt(verifyResult.unreadable)} ilegibles · {formatInt(verifyResult.updated)} flag(s)
+                  corregido(s)
+                </p>
+                {verifyResult.warnings && verifyResult.warnings.length > 0 && (
+                  <ul className="mt-2 max-h-32 space-y-1 overflow-auto rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                    {verifyResult.warnings.map((w) => (
+                      <li key={w}>⚠ {w}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -738,6 +907,13 @@ const BlockchainRecoveryWizard: React.FC = () => {
                   ))}
                 </ul>
               )}
+
+              <button
+                onClick={downloadRestoreReport}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+              >
+                <FaDownload /> Descargar informe (.json)
+              </button>
             </div>
           )}
         </div>

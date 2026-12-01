@@ -44,6 +44,11 @@ type BlockchainInvoiceRepository interface {
 	// ListRestorableRecords carga registros legibles en orden cronológico para
 	// restaurarlos. missingOnly acota a los que aún no existen en la BD local.
 	ListRestorableRecords(missingOnly bool, limit, offset int) ([]*domain.BlockchainInvoiceRecord, error)
+	// ListAllRecords pagina el cache completo (incluidos los ilegibles) para
+	// exportarlo. El orden es estable para poder recorrerlo por lotes.
+	ListAllRecords(limit, offset int) ([]*domain.BlockchainInvoiceRecord, error)
+	// SetHashVerified corrige el flag de integridad de un registro cacheado.
+	SetHashVerified(txHash string, verified bool) error
 	// CountOrderItems cuenta los ítems actuales de una orden restaurada.
 	CountOrderItems(orderID uuid.UUID) (int, error)
 
@@ -362,6 +367,38 @@ func (r *blockchainInvoiceRepository) CountOrderItems(orderID uuid.UUID) (int, e
 	var n int
 	err := r.db.QueryRow(`SELECT COUNT(*) FROM order_items WHERE order_id = $1`, orderID).Scan(&n)
 	return n, err
+}
+
+// ListAllRecords pagina el cache completo para exportarlo sin cargarlo entero
+// en memoria.
+func (r *blockchainInvoiceRepository) ListAllRecords(limit, offset int) ([]*domain.BlockchainInvoiceRecord, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	rows, err := r.db.Query(`
+		SELECT `+blockchainInvoiceColumns+`
+		FROM blockchain_invoices
+		ORDER BY block_number ASC, tx_hash ASC
+		LIMIT $1 OFFSET $2`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanBlockchainInvoiceRows(rows)
+}
+
+// SetHashVerified corrige el flag de integridad de un registro cacheado.
+func (r *blockchainInvoiceRepository) SetHashVerified(txHash string, verified bool) error {
+	_, err := r.db.Exec(
+		`UPDATE blockchain_invoices SET hash_verified = $1 WHERE tx_hash = $2`,
+		verified, strings.TrimSpace(txHash),
+	)
+	return err
 }
 
 // scanBlockchainInvoiceRows descarga todas las filas de un cursor de registros.
