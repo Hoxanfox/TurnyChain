@@ -21,20 +21,23 @@ import (
 // petición HTTP a entradas de servicio y serializa el resultado. No contiene
 // reglas de negocio ni acceso a datos.
 type BlockchainBackupHandler struct {
-	probeService  service.BlockchainProbeService
-	backupService service.BlockchainBackupService
-	scanService   service.BlockchainScanService
+	probeService   service.BlockchainProbeService
+	backupService  service.BlockchainBackupService
+	scanService    service.BlockchainScanService
+	restoreService service.BlockchainRestoreService
 }
 
 func NewBlockchainBackupHandler(
 	probeService service.BlockchainProbeService,
 	backupService service.BlockchainBackupService,
 	scanService service.BlockchainScanService,
+	restoreService service.BlockchainRestoreService,
 ) *BlockchainBackupHandler {
 	return &BlockchainBackupHandler{
-		probeService:  probeService,
-		backupService: backupService,
-		scanService:   scanService,
+		probeService:   probeService,
+		backupService:  backupService,
+		scanService:    scanService,
+		restoreService: restoreService,
 	}
 }
 
@@ -228,6 +231,47 @@ func scanErrorResponse(c *fiber.Ctx, err error) error {
 		log.Printf("[blockchain-scan] error de API: %v", err)
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Fase 3: restauración idempotente
+// ---------------------------------------------------------------------------
+
+// Restore crea (o repone) en la BD local las comandas del cache de respaldo.
+//
+// Body (JSON, todo opcional):
+//   - mode: "missing_only" (solo crea lo que falta) o "deep_repair"
+//     (además reconstruye los ítems de órdenes incompletas)
+//   - dry_run: true para ver el resultado sin escribir nada
+//   - tx_hashes: acota la restauración a comandas concretas (selección del usuario)
+//   - limit: máximo de comandas a procesar
+func (h *BlockchainBackupHandler) Restore(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can restore blockchain backups"})
+	}
+
+	var req domain.BlockchainRestoreRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Body inválido: " + err.Error()})
+		}
+	}
+
+	result, err := h.restoreService.Restore(req)
+	if err != nil {
+		if errors.Is(err, service.ErrRestoreEmpty) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+		}
+		log.Printf("[blockchain-restore] error de API: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	message := "Restauración completada"
+	if result.DryRun {
+		message = "Simulación de restauración (no se escribió nada)"
+	}
+
+	return c.JSON(fiber.Map{"message": message, "result": result})
 }
 
 // ---------------------------------------------------------------------------

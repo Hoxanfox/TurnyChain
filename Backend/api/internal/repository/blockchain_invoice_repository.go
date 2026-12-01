@@ -8,6 +8,7 @@ import (
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // ErrNotFound indica que el registro buscado no existe en el cache. Se traduce
@@ -36,6 +37,15 @@ type BlockchainInvoiceRepository interface {
 	Summary() (*domain.BlockchainBackupStatus, error)
 	// List pagina el cache con filtros.
 	List(filter domain.BlockchainInvoiceFilter) (*domain.BlockchainInvoicePage, error)
+
+	// GetRecordsByTxHashes carga los registros completos (con payload) de las
+	// transacciones indicadas, en orden cronológico.
+	GetRecordsByTxHashes(txHashes []string) ([]*domain.BlockchainInvoiceRecord, error)
+	// ListRestorableRecords carga registros legibles en orden cronológico para
+	// restaurarlos. missingOnly acota a los que aún no existen en la BD local.
+	ListRestorableRecords(missingOnly bool, limit, offset int) ([]*domain.BlockchainInvoiceRecord, error)
+	// CountOrderItems cuenta los ítems actuales de una orden restaurada.
+	CountOrderItems(orderID uuid.UUID) (int, error)
 
 	// GetScanState devuelve el cursor del escaneo (o un estado idle si no existe).
 	GetScanState() (*domain.BlockchainScanState, error)
@@ -285,6 +295,86 @@ func (r *blockchainInvoiceRepository) List(filter domain.BlockchainInvoiceFilter
 		PageSize:   limit,
 		TotalPages: totalPages,
 	}, nil
+}
+
+// GetRecordsByTxHashes carga los registros completos (con payload) de las
+// transacciones indicadas, en orden cronológico de restauración.
+func (r *blockchainInvoiceRepository) GetRecordsByTxHashes(txHashes []string) ([]*domain.BlockchainInvoiceRecord, error) {
+	hashes := make([]string, 0, len(txHashes))
+	for _, h := range txHashes {
+		h = strings.TrimSpace(h)
+		if h != "" {
+			hashes = append(hashes, h)
+		}
+	}
+	if len(hashes) == 0 {
+		return []*domain.BlockchainInvoiceRecord{}, nil
+	}
+
+	rows, err := r.db.Query(`
+		SELECT `+blockchainInvoiceColumns+`
+		FROM blockchain_invoices
+		WHERE tx_hash = ANY($1)
+		ORDER BY block_number ASC, tx_hash ASC`, pq.Array(hashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanBlockchainInvoiceRows(rows)
+}
+
+// ListRestorableRecords carga los registros legibles, en orden cronológico, para
+// restaurarlos en la BD local.
+func (r *blockchainInvoiceRepository) ListRestorableRecords(missingOnly bool, limit, offset int) ([]*domain.BlockchainInvoiceRecord, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	query := `
+		SELECT ` + blockchainInvoiceColumns + `
+		FROM blockchain_invoices bi
+		WHERE bi.decrypt_error IS NULL
+		  AND bi.invoice_json IS NOT NULL`
+	if missingOnly {
+		query += `
+		  AND bi.order_id IS NOT NULL
+		  AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = bi.order_id)`
+	}
+	query += `
+		ORDER BY bi.block_number ASC, bi.tx_hash ASC
+		LIMIT $1 OFFSET $2`
+
+	rows, err := r.db.Query(query, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanBlockchainInvoiceRows(rows)
+}
+
+// CountOrderItems cuenta los ítems actuales de una orden.
+func (r *blockchainInvoiceRepository) CountOrderItems(orderID uuid.UUID) (int, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM order_items WHERE order_id = $1`, orderID).Scan(&n)
+	return n, err
+}
+
+// scanBlockchainInvoiceRows descarga todas las filas de un cursor de registros.
+func scanBlockchainInvoiceRows(rows *sql.Rows) ([]*domain.BlockchainInvoiceRecord, error) {
+	out := make([]*domain.BlockchainInvoiceRecord, 0, 64)
+	for rows.Next() {
+		rec, err := scanBlockchainInvoice(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
 }
 
 // buildInvoiceFilter arma el WHERE compartido por el conteo y el listado
