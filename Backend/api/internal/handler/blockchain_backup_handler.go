@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/service"
@@ -272,6 +275,83 @@ func (h *BlockchainBackupHandler) Restore(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"message": message, "result": result})
+}
+
+// ---------------------------------------------------------------------------
+// Fase 5: exportación, importación y verificación del respaldo
+// ---------------------------------------------------------------------------
+
+// ExportInvoices descarga todo el cache como respaldo comprimido (.json.gz).
+//
+// El contenido se genera en streaming: sirve igual con cientos o con miles de
+// comandas, sin cargar el archivo entero en memoria.
+func (h *BlockchainBackupHandler) ExportInvoices(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can export blockchain backups"})
+	}
+
+	filename := fmt.Sprintf("blockchain_invoices_%s.json.gz", time.Now().Format("20060102_150405"))
+	c.Set(fiber.HeaderContentType, "application/gzip")
+	c.Set(fiber.HeaderContentDisposition, fmt.Sprintf(`attachment; filename="%s"`, filename))
+
+	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+		written, err := h.backupService.WriteBackup(w)
+		if err != nil {
+			log.Printf("[blockchain-backup] export fallido tras %d registro(s): %v", written, err)
+		} else {
+			log.Printf("[blockchain-backup] export ok: %d registro(s)", written)
+		}
+		_ = w.Flush()
+	})
+
+	return nil
+}
+
+// ImportInvoices carga un respaldo exportado (.json.gz o JSON plano) al cache.
+//
+// Es idempotente: reimportar el mismo archivo no duplica comandas. El límite de
+// tamaño depende de la configuración del servidor (BodyLimit).
+func (h *BlockchainBackupHandler) ImportInvoices(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can import blockchain backups"})
+	}
+
+	file, err := c.FormFile("file")
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Adjunta el archivo con el campo 'file'"})
+	}
+	opened, err := file.Open()
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "No se pudo abrir el archivo subido"})
+	}
+	defer opened.Close()
+
+	result, err := h.backupService.ImportBackupStream(opened)
+	if err != nil {
+		log.Printf("[blockchain-backup] import fallido: %v", err)
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	log.Printf("[blockchain-backup] import ok leidas=%d guardadas=%d invalidas=%d gz=%v",
+		result.RecordsRead, result.RecordsSaved, result.InvalidLines, result.Gzipped)
+
+	return c.JSON(fiber.Map{"message": "Respaldo importado al cache local", "result": result})
+}
+
+// VerifyInvoices re-verifica el hash de integridad de cada comanda cacheada y
+// corrige el flag cacheado si estaba desactualizado.
+func (h *BlockchainBackupHandler) VerifyInvoices(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can verify blockchain backups"})
+	}
+
+	result, err := h.backupService.VerifyInvoices()
+	if err != nil {
+		log.Printf("[blockchain-backup] verificación fallida: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "No se pudo verificar el respaldo"})
+	}
+
+	return c.JSON(result)
 }
 
 // ---------------------------------------------------------------------------

@@ -263,6 +263,11 @@ func main() {
 	// Fase 3: restauración idempotente desde el cache de respaldo.
 	app.Post("/api/blockchain/backup/restore", middleware.Protected(sessionRepo), blockchainBackupHandler.Restore)
 
+	// Fase 5: exportación/importación de respaldo y verificación de integridad.
+	app.Get("/api/blockchain/backup/export", middleware.Protected(sessionRepo), blockchainBackupHandler.ExportInvoices)
+	app.Post("/api/blockchain/backup/import", middleware.Protected(sessionRepo), blockchainBackupHandler.ImportInvoices)
+	app.Post("/api/blockchain/backup/verify", middleware.Protected(sessionRepo), blockchainBackupHandler.VerifyInvoices)
+
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
 			log.Printf("[route] %s %s", route.Method, route.Path)
