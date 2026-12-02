@@ -21,13 +21,21 @@ services:
       - "8080:8080"
     depends_on:
       - postgres
-    
+
+    # Todo el .env llega al contenedor. Sin esto, solo se inyectan las variables
+    # listadas abajo en "environment:" y las nuevas (p. ej. ARBISCAN_API_KEY)
+    # quedan invisibles: Docker Compose NO pasa el .env automáticamente.
+    env_file:
+      - .env
+
     # Nota: Ya no necesitamos "extra_hosts" porque vamos a internet (Alchemy),
     # no a tu máquina local.
     
     extra_hosts:
       - "impresora-host:192.168.1.100" 
     
+    # Estas tienen prioridad sobre las del env_file (mismos valores, pero quedan
+    # explícitas para ver qué necesita el contenedor).
     environment:
       TZ: America/Bogota
       PRINTER_ADDRESS: "impresora-host:9100"
