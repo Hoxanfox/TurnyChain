@@ -168,8 +168,22 @@ func main() {
 		blockchainExplorer = nil
 	}
 
+	// Lector de TRANSACCIONES del contrato: cada notarización es una transacción
+	// hacia CONTRACT_ADDRESS. Listarlas es directo (alchemy_getAssetTransfers o
+	// txlist del explorador) y no exige barrer bloques.
+	blockchainContractTx, txErr := service.NewContractTransactionReader(
+		os.Getenv("BLOCKCHAIN_RPC_URL"),
+		service.LoadExplorerConfigFromEnv(),
+		os.Getenv("CONTRACT_ADDRESS"),
+		blockchainService,
+	)
+	if txErr != nil || blockchainContractTx == nil {
+		log.Printf("⚠️ Lector de transacciones del contrato no disponible (%v).", txErr)
+		blockchainContractTx = nil
+	}
+
 	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, blockchainExplorer, service.LoadProbeConfigFromEnv())
-	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainExplorer, blockchainBackupService, blockchainProbeService, wsHub)
+	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainExplorer, blockchainContractTx, blockchainBackupService, blockchainProbeService, wsHub)
 	blockchainRestoreService := service.NewBlockchainRestoreService(db, blockchainInvoiceRepo)
 	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService, blockchainRestoreService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
@@ -276,6 +290,9 @@ func main() {
 	app.Get("/api/blockchain/backup/export", middleware.Protected(sessionRepo), blockchainBackupHandler.ExportInvoices)
 	app.Post("/api/blockchain/backup/import", middleware.Protected(sessionRepo), blockchainBackupHandler.ImportInvoices)
 	app.Post("/api/blockchain/backup/verify", middleware.Protected(sessionRepo), blockchainBackupHandler.VerifyInvoices)
+
+	// Fase 7: transacciones del contrato (una por notarización).
+	app.Get("/api/blockchain/backup/contract/transactions", middleware.Protected(sessionRepo), blockchainBackupHandler.ListContractTransactions)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {

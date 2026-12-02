@@ -19,6 +19,7 @@ import {
   errMessage,
   exportBackupFile,
   getBackupStatus,
+  getContractTransactions,
   importBackupFile,
   listBackupInvoices,
   pauseScan,
@@ -30,6 +31,7 @@ import {
   type BackupImportResult,
   type BackupStatus,
   type BackupVerifyResult,
+  type ContractTransactionPage,
   type InvoicePage,
   type ProbeResult,
   type RestoreRequest,
@@ -79,10 +81,14 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
   // Escaneo
   const [scanMode, setScanMode] = useState<'all' | 'range'>('all');
-  const [scanSource, setScanSource] = useState<'auto' | 'explorer' | 'rpc'>('auto');
+  const [scanSource, setScanSource] = useState<'auto' | 'transactions' | 'explorer' | 'rpc'>('auto');
   const [fromBlock, setFromBlock] = useState('');
   const [toBlock, setToBlock] = useState('');
   const [resumeScanChecked, setResumeScanChecked] = useState(true);
+
+  // Transacciones del contrato (vista previa)
+  const [contractTx, setContractTx] = useState<ContractTransactionPage | null>(null);
+  const [contractTxLoading, setContractTxLoading] = useState(false);
 
   // Revisión
   const [page, setPage] = useState<InvoicePage | null>(null);
@@ -170,6 +176,20 @@ const BlockchainRecoveryWizard: React.FC = () => {
       setError(errMessage(e, 'No se pudo ejecutar el reconocimiento.'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Muestra las transacciones hechas al contrato: una por notarización.
+  const loadContractTransactions = async () => {
+    if (!token) return;
+    resetFeedback();
+    setContractTxLoading(true);
+    try {
+      setContractTx(await getContractTransactions(token, 50));
+    } catch (e: unknown) {
+      setError(errMessage(e, 'No se pudieron leer las transacciones del contrato.'));
+    } finally {
+      setContractTxLoading(false);
     }
   };
 
@@ -504,6 +524,73 @@ const BlockchainRecoveryWizard: React.FC = () => {
             </div>
           )}
 
+          {/* Transacciones del contrato (una por notarización) */}
+          <div className="rounded-lg border border-teal-200 bg-teal-50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="font-semibold text-teal-900">Transacciones del contrato</h4>
+                <p className="text-sm text-teal-800">
+                  Cada notarización de comanda es una transacción hacia el contrato. Acá se listan
+                  directamente, sin recorrer bloques.
+                </p>
+              </div>
+              <button
+                onClick={loadContractTransactions}
+                disabled={contractTxLoading}
+                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <FaSearch />
+                {contractTxLoading ? 'Leyendo…' : 'Ver transacciones'}
+              </button>
+            </div>
+
+            {contractTx && (
+              <div className="mt-3">
+                <p className="text-sm text-teal-900">
+                  <strong>{formatInt(contractTx.total)}</strong> transacción(es) vía {contractTx.source}
+                  {contractTx.truncated ? ' (mostrando las primeras)' : ''} · {contractTx.seconds.toFixed(2)} s
+                </p>
+                <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-teal-200 bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 bg-teal-100 text-teal-800">
+                      <tr>
+                        <th className="px-2 py-1">Tx</th>
+                        <th className="px-2 py-1">Bloque</th>
+                        <th className="px-2 py-1">Fecha</th>
+                        <th className="px-2 py-1">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {contractTx.items.map((t) => (
+                        <tr key={t.tx_hash} className="border-t border-teal-50">
+                          <td className="px-2 py-1 font-mono">{t.tx_hash.slice(0, 14)}…</td>
+                          <td className="px-2 py-1">{formatInt(t.block_number)}</td>
+                          <td className="px-2 py-1">
+                            {t.timestamp ? new Date(t.timestamp).toLocaleString('es-CO') : '—'}
+                          </td>
+                          <td className="px-2 py-1">
+                            {t.failed ? (
+                              <span className="text-red-700">revertida</span>
+                            ) : (
+                              <span className="text-emerald-700">ok</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {contractTx.items.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-2 py-4 text-center text-slate-500">
+                            No se encontraron transacciones hacia el contrato.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Respaldo del cache: fuera de esta máquina */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -651,11 +738,21 @@ const BlockchainRecoveryWizard: React.FC = () => {
                   <input
                     type="radio"
                     name="scan-source"
+                    checked={scanSource === 'transactions'}
+                    onChange={() => setScanSource('transactions')}
+                    className="text-teal-600 focus:ring-teal-500"
+                  />
+                  <strong>Transacciones del contrato (recomendado)</strong>
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="radio"
+                    name="scan-source"
                     checked={scanSource === 'auto'}
                     onChange={() => setScanSource('auto')}
                     className="text-teal-600 focus:ring-teal-500"
                   />
-                  Automática (explorador si hay)
+                  Automática
                 </label>
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700">
                   <input
@@ -665,7 +762,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
                     onChange={() => setScanSource('explorer')}
                     className="text-teal-600 focus:ring-teal-500"
                   />
-                  API del explorador
+                  API del explorador (logs)
                 </label>
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700">
                   <input
@@ -678,6 +775,10 @@ const BlockchainRecoveryWizard: React.FC = () => {
                   Nodo RPC (ventanas de bloques)
                 </label>
               </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Cada notarización es una transacción hacia el contrato: listarlas es directo y no hay que recorrer
+                bloques.
+              </p>
             </div>
 
             <label className="inline-flex items-center gap-2 text-sm text-slate-700">
@@ -751,8 +852,16 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3 text-sm text-slate-700 lg:grid-cols-4">
                 <p>
-                  <strong>{progress.percent.toFixed(1)}%</strong> · {formatInt(progress.scanned_blocks)} /{' '}
-                  {formatInt(progress.total_blocks)} bloques
+                  {progress.source === 'transactions' ? (
+                    <>
+                      🧾 <strong>{formatInt(progress.processed_tx ?? 0)}</strong> transacción(es) leídas
+                    </>
+                  ) : (
+                    <>
+                      <strong>{progress.percent.toFixed(1)}%</strong> · {formatInt(progress.scanned_blocks)} /{' '}
+                      {formatInt(progress.total_blocks)} bloques
+                    </>
+                  )}
                 </p>
                 <p>
                   📦 <strong>{formatInt(progress.saved_invoices)}</strong> comandas guardadas ·{' '}

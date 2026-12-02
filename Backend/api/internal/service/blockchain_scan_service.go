@@ -37,6 +37,9 @@ type BlockchainScanService interface {
 	ResumeScan() (*domain.BlockchainScanProgress, error)
 	CancelScan() (*domain.BlockchainScanProgress, error)
 	Progress() *domain.BlockchainScanProgress
+	// ListContractTransactions devuelve las primeras transacciones hechas al
+	// contrato inteligente (vista previa de lo que hay en su dirección).
+	ListContractTransactions(limit int) (*domain.ContractTransactionPage, error)
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +81,7 @@ type scanWindowResult struct {
 type blockchainScanService struct {
 	sources      []*scanSourceState
 	explorer     ExplorerLogSource
+	transactions ContractTransactionReader
 	backup       BlockchainBackupService
 	probe        BlockchainProbeService
 	broadcaster  ScanProgressBroadcaster
@@ -118,6 +122,7 @@ const (
 func NewBlockchainScanService(
 	primary BlockchainLogReader,
 	explorer ExplorerLogSource,
+	transactions ContractTransactionReader,
 	backup BlockchainBackupService,
 	probe BlockchainProbeService,
 	broadcaster ScanProgressBroadcaster,
@@ -139,6 +144,7 @@ func NewBlockchainScanService(
 	return &blockchainScanService{
 		sources:      states,
 		explorer:     explorer,
+		transactions: transactions,
 		backup:       backup,
 		probe:        probe,
 		broadcaster:  broadcaster,
@@ -159,14 +165,25 @@ func (s *blockchainScanService) StartScan(req domain.BlockchainScanRequest) (*do
 	}
 	s.mu.Unlock()
 
-	// Fuente de lectura: con una API de explorador se leen directamente los
-	// eventos del contrato (sin límite de bloques); si no, se usan ventanas de
-	// bloques sobre los nodos RPC.
+	// Fuente de lectura. El camino correcto y directo son las TRANSACCIONES del
+	// contrato (cada notarización es una transacción): se listan sin barrer
+	// bloques. El explorador y el RPC quedan como alternativas.
 	source := strings.TrimSpace(req.Source)
-	if source == "explorer" && s.explorer == nil {
+	if source == "" {
+		source = domain.ScanSourceAuto
+	}
+
+	if source == domain.ScanSourceTransactions && s.transactions == nil {
+		return nil, errors.New("no se pueden leer las transacciones del contrato: falta un RPC de Alchemy o una API de explorador")
+	}
+	if s.transactions != nil && source != domain.ScanSourceExplorer && source != domain.ScanSourceRPC {
+		return s.startTransactionScan(req)
+	}
+
+	if source == domain.ScanSourceExplorer && s.explorer == nil {
 		return nil, errors.New("no hay API de explorador configurada: define BLOCKCHAIN_EXPLORER_API_URL (p. ej. https://arbitrum.blockscout.com/api)")
 	}
-	if s.explorer != nil && source != "rpc" {
+	if s.explorer != nil && source != domain.ScanSourceRPC {
 		return s.startExplorerScan(req)
 	}
 
@@ -301,6 +318,127 @@ func (s *blockchainScanService) Progress() *domain.BlockchainScanProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.snapshotLocked()
+}
+
+// ListContractTransactions devuelve las primeras transacciones hechas al
+// contrato inteligente: es el "qué hay en esta dirección" sin barrer bloques.
+func (s *blockchainScanService) ListContractTransactions(limit int) (*domain.ContractTransactionPage, error) {
+	if s.transactions == nil {
+		return nil, errors.New("no se pueden leer las transacciones del contrato: falta un RPC de Alchemy o una API de explorador")
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+
+	started := time.Now()
+	items, err := s.transactions.ListTransactions(context.Background(), limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return &domain.ContractTransactionPage{
+		Contract:  s.contractAddr,
+		Source:    s.transactions.Name(),
+		Items:     items,
+		Total:     len(items),
+		Truncated: len(items) >= limit,
+		Seconds:   time.Since(started).Seconds(),
+	}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Barrido vía transacciones del contrato (camino directo)
+// ---------------------------------------------------------------------------
+
+// startTransactionScan inicia la lectura de las transacciones hechas al
+// contrato inteligente. Cada notarización es una transacción, así que listarlas
+// es directo: no hay que recorrer millones de bloques.
+func (s *blockchainScanService) startTransactionScan(req domain.BlockchainScanRequest) (*domain.BlockchainScanProgress, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	now := time.Now().UTC()
+	s.mu.Lock()
+	s.cancelFn = cancel
+	s.running = true
+	s.pauseReq = false
+	s.paused = false
+	s.failed = nil
+	s.progress = domain.BlockchainScanProgress{
+		Status:    domain.ScanProgressRunning,
+		Mode:      domain.ScanModeAll,
+		Source:    domain.ScanSourceTransactions,
+		Message:   "Leyendo las transacciones del contrato…",
+		StartedAt: &now,
+		UpdatedAt: now,
+	}
+	s.updateDerivedLocked()
+	s.mu.Unlock()
+
+	s.persistCursor(0, 0, 0, domain.ScanProgressRunning)
+	s.broadcastProgress(true)
+
+	log.Printf("[blockchain-scan] iniciado vía transacciones del contrato (%s) contrato=%s",
+		s.transactions.Name(), s.contractAddr)
+
+	go s.runTransactionScan(ctx)
+
+	return s.Progress(), nil
+}
+
+// runTransactionScan recorre todas las transacciones del contrato y cachea las
+// comandas que contienen. El progreso se mide en transacciones procesadas.
+func (s *blockchainScanService) runTransactionScan(ctx context.Context) {
+	txRead, invoicesFound, walkErr := s.transactions.StreamInvoices(ctx, func(logs []domain.NotarizedBlockchainLog) error {
+		records, found := recordsFromResults([]scanWindowResult{{logs: logs}})
+		if len(records) == 0 {
+			return nil
+		}
+
+		saved, saveErr := s.backup.SaveInvoices(records)
+		if saveErr != nil {
+			s.incrementErrors(1)
+			log.Printf("[blockchain-scan] error guardando %d comanda(s): %v", len(records), saveErr)
+		}
+
+		s.advanceTx(found, saved)
+		s.broadcastProgress(false)
+		return nil
+	})
+
+	s.mu.Lock()
+	s.progress.ProcessedTx = txRead
+	s.progress.UpdatedAt = time.Now().UTC()
+	if walkErr != nil {
+		s.progress.Errors++
+		s.progress.Message = "Lectura de transacciones interrumpida: " + trimErr(walkErr)
+	} else {
+		s.progress.Percent = 100
+		s.progress.Message = fmt.Sprintf("Lectura finalizada: %d transacción(es), %d comanda(s)", txRead, invoicesFound)
+	}
+	s.running = false
+	s.pauseReq = false
+	s.paused = false
+	s.cancelFn = nil
+	s.updateDerivedLocked()
+	s.mu.Unlock()
+
+	// El cursor queda en "idle": no hay ningún barrido de bloques en curso.
+	s.persistCursor(0, 0, 0, domain.ScanStatusIdle)
+	s.broadcastProgress(true)
+
+	log.Printf("[blockchain-scan] transacciones del contrato: leidas=%d comandas=%d err=%v",
+		txRead, invoicesFound, walkErr)
+}
+
+// advanceTx acumula el avance de la lectura de transacciones del contrato.
+func (s *blockchainScanService) advanceTx(found, saved int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.progress.LogsFound += found
+	s.progress.SavedInvoices += saved
+	s.progress.UpdatedAt = time.Now().UTC()
+	s.updateDerivedLocked()
 }
 
 // ---------------------------------------------------------------------------
