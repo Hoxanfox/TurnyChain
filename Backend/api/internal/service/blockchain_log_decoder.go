@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 
@@ -108,24 +109,34 @@ func (d *invoiceLogDecoder) decodeNotarizeCalldata(txHash string, blockNumber ui
 
 	// Los datos de entrada traen primero el selector de 4 bytes de la función.
 	// abi.Arguments.Unpack espera solo los argumentos, así que se descarta.
-	if !bytes.Equal(data[:4], d.method.ID) {
-		entry.DecryptError = "la transacción no es una llamada notarize()"
+	selector := fmt.Sprintf("0x%x", data[:4])
+	args := data[4:]
+
+	if len(d.method.Inputs) == 0 {
+		entry.DecryptError = "el ABI no define la función notarize (selector " + selector + ")"
 		return entry
 	}
 
-	values, err := d.method.Inputs.Unpack(data[4:])
+	values, err := d.method.Inputs.Unpack(args)
 	if err != nil {
-		entry.DecryptError = "no se pudo decodificar la llamada: " + err.Error()
-		return entry
-	}
-	if len(values) < 2 {
-		entry.DecryptError = "la llamada no tiene los argumentos esperados"
+		entry.DecryptError = "no se pudo decodificar la llamada (selector " + selector + "): " + err.Error()
 		return entry
 	}
 
-	encrypted, ok := values[1].(string)
-	if !ok || strings.TrimSpace(encrypted) == "" {
-		entry.DecryptError = "la transacción no contiene datos encriptados"
+	// Se acepta la llamada aunque el selector no coincida con el del ABI: puede
+	// tratarse de otra versión del contrato con la misma forma de argumentos.
+	encrypted := ""
+	if len(values) >= 2 {
+		if s, ok := values[1].(string); ok {
+			encrypted = s
+		}
+	}
+	if strings.TrimSpace(encrypted) == "" {
+		if !bytes.Equal(data[:4], d.method.ID) {
+			entry.DecryptError = "la transacción no es una llamada notarize() (selector " + selector + ")"
+		} else {
+			entry.DecryptError = "la llamada no contiene datos encriptados (selector " + selector + ")"
+		}
 		return entry
 	}
 

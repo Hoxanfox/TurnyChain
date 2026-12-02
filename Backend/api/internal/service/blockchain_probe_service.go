@@ -84,12 +84,16 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 
 	// 2) Muestrear las comandas del contrato. Fuente principal: los datos de
 	// entrada de las transacciones (notarize). Respaldo: los eventos emitidos.
+	selectors := make([]string, 0, 4)
 	txs, txErr := s.api.GetContractTransactions(ctx, s.contractAddr, 1, 10)
 	if txErr == nil {
 		readable := 0
 		for _, tx := range txs {
 			if tx.Failed {
 				continue
+			}
+			if sel := selectorOf(tx.Input); sel != "" && !containsString(selectors, sel) {
+				selectors = append(selectors, sel)
 			}
 			if s.decodeTx(tx) {
 				readable++
@@ -104,52 +108,110 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 			} else {
 				result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d comanda(s) en las transacciones del contrato.", readable)
 			}
+			result.Notes = append(result.Notes,
+				resultMessageForPlan(s.api.cfg.RateLimitPerSecond),
+				"Selectores de función vistos en las transacciones: "+strings.Join(selectors, ", ")+".",
+			)
+			result.ProbeSeconds = s.now().Sub(started).Seconds()
+			return result, nil
+		}
+	}
+
+	// 3) Respaldo: eventos del contrato.
+	topic0 := ""
+	if s.decoder != nil {
+		topic0 = s.decoder.EventTopic()
+	}
+	sample, truncated, sErr := s.api.SampleContractLogs(ctx, s.contractAddr, topic0, 100)
+	if sErr == nil {
+		readable := 0
+		for _, lg := range sample {
+			if s.decodeLog(lg) {
+				readable++
+			}
+		}
+		result.SampleEvents = readable
+		result.SampleTruncated = truncated
+
+		if readable > 0 {
+			result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d comanda(s) en los eventos del contrato.", readable)
 			result.Notes = append(result.Notes, resultMessageForPlan(s.api.cfg.RateLimitPerSecond))
 			result.ProbeSeconds = s.now().Sub(started).Seconds()
 			return result, nil
 		}
 	}
 
-	// Respaldo: eventos del contrato.
-	topic0 := ""
-	if s.decoder != nil {
-		topic0 = s.decoder.EventTopic()
-	}
-	sample, truncated, sErr := s.api.SampleContractLogs(ctx, s.contractAddr, topic0, 100)
-	if sErr != nil {
-		result.APIMessage = "La API respondió, pero no se pudieron leer las comandas del contrato: " + sErr.Error()
-		result.ProbeSeconds = s.now().Sub(started).Seconds()
-		return result, nil
-	}
-
-	readable := 0
-	for _, lg := range sample {
-		if s.decodeLog(lg) {
-			readable++
-		}
-	}
-	result.SampleEvents = readable
-	result.SampleTruncated = truncated
-
-	switch {
-	case readable == 0:
-		result.APIMessage = "La API responde, pero no se pudieron leer comandas del contrato."
-		result.Notes = append(result.Notes,
-			"Se buscaron tanto en los datos de entrada de las transacciones como en los eventos del contrato. Verificá CONTRACT_ADDRESS y CHAIN_ID.")
-	case truncated:
-		result.APIMessage = fmt.Sprintf("La API responde; las comandas están en los eventos del contrato (se leyeron %d en la muestra).", readable)
-	default:
-		result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d comanda(s) en los eventos del contrato.", readable)
-	}
-
-	result.Notes = append(result.Notes, resultMessageForPlan(s.api.cfg.RateLimitPerSecond))
+	// 4) Nada se pudo leer: se diagnostica qué hay realmente en la dirección.
+	result.Notes = append(result.Notes, s.diagnoseContract(ctx, selectors, topic0)...)
+	result.APIMessage = "La API responde, pero no se pudieron leer comandas del contrato. Mirá el detalle abajo."
 	result.Notes = append(result.Notes,
+		resultMessageForPlan(s.api.cfg.RateLimitPerSecond),
 		"Todo se lee directamente de la dirección del contrato: no se recorre la cadena de bloques.",
-		"El total exacto de comandas se ve en el paso 2 (Cargar), que recorre todas las transacciones del contrato.",
 	)
 
 	result.ProbeSeconds = s.now().Sub(started).Seconds()
 	return result, nil
+}
+
+// diagnoseContract describe qué hay realmente en la dirección del contrato:
+// los selectores de las transacciones y los topics de los eventos. Sirve para
+// saber si el contrato usa otra firma distinta a la del ABI que tenemos.
+func (s *blockchainProbeService) diagnoseContract(ctx context.Context, selectors []string, ourTopic string) []string {
+	notes := make([]string, 0, 4)
+
+	if len(selectors) > 0 {
+		notes = append(notes,
+			fmt.Sprintf("Las transacciones del contrato usan el(los) selector(es) %s. Si no coincide con notarize(string,string), el contrato tiene otra versión y hay que ajustar el ABI.", strings.Join(selectors, ", ")))
+	} else {
+		notes = append(notes, "No se pudieron leer los selectores de las transacciones del contrato.")
+	}
+
+	// Eventos sin filtrar por topic: se mira qué emite realmente el contrato.
+	logs, err := s.api.FetchContractLogs(ctx, s.contractAddr, "", 0, s.api.resolveToBlock(ctx), 20)
+	if err != nil {
+		notes = append(notes, "Tampoco se pudieron leer los eventos del contrato: "+err.Error())
+		return notes
+	}
+	if len(logs) == 0 {
+		notes = append(notes,
+			"El contrato no emite eventos (o la API no los devuelve). Las comandas viven en los datos de entrada de las transacciones.")
+		return notes
+	}
+
+	topics := make([]string, 0, 4)
+	for _, lg := range logs {
+		if len(lg.Topics) == 0 {
+			continue
+		}
+		t := strings.ToLower(lg.Topics[0])
+		if !containsString(topics, t) {
+			topics = append(topics, t)
+		}
+	}
+
+	notes = append(notes,
+		fmt.Sprintf("El contrato emite %d evento(s) distintos. Topics[0] vistos: %s.", len(topics), strings.Join(topics, ", ")),
+		fmt.Sprintf("Nuestro topic0 esperado (InvoiceSecured) es: %s.", strings.ToLower(ourTopic)))
+	return notes
+}
+
+// selectorOf devuelve el selector de 4 bytes de una llamada.
+func selectorOf(input string) string {
+	data := strings.TrimSpace(input)
+	if len(data) < 10 {
+		return ""
+	}
+	return strings.ToLower(data[:10])
+}
+
+// containsString indica si la lista ya contiene el valor.
+func containsString(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeTx indica si se pudo leer la comanda de una transacción del contrato.
