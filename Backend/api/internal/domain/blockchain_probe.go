@@ -63,6 +63,13 @@ type BlockchainProbeResult struct {
 	Regions  []BlockchainActivityRegion `json:"regions"`
 	Activity *BlockchainActivitySpan    `json:"activity,omitempty"`
 
+	// Sources lista las fuentes disponibles para leer los eventos del contrato.
+	Sources []string `json:"sources,omitempty"`
+	// ExplorerMessage resume la comprobación de la API de explorador, si está
+	// configurada. Con ella se leen todos los eventos del contrato sin depender
+	// del límite de bloques del nodo RPC.
+	ExplorerMessage string `json:"explorer_message,omitempty"`
+
 	ScanPlan BlockchainScanPlan `json:"scan_plan"`
 	ProbedAt time.Time          `json:"probed_at"`
 }

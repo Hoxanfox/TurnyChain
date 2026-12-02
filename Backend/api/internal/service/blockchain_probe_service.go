@@ -96,13 +96,14 @@ type BlockchainProbeService interface {
 }
 
 type blockchainProbeService struct {
-	reader BlockchainLogReader
-	cfg    ProbeConfig
+	reader   BlockchainLogReader
+	explorer ExplorerLogSource
+	cfg      ProbeConfig
 }
 
 // NewBlockchainProbeService ensambla el servicio (Creator / Fabricación Pura).
-func NewBlockchainProbeService(reader BlockchainLogReader, cfg ProbeConfig) BlockchainProbeService {
-	return &blockchainProbeService{reader: reader, cfg: cfg}
+func NewBlockchainProbeService(reader BlockchainLogReader, explorer ExplorerLogSource, cfg ProbeConfig) BlockchainProbeService {
+	return &blockchainProbeService{reader: reader, explorer: explorer, cfg: cfg}
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +143,11 @@ type regionStats struct {
 // probeRanges son los tamaños de rango que se prueban para medir el límite real
 // del nodo RPC. Se recorren de menor a mayor hasta que el RPC rechace: el valor
 // no se supone, se mide en cada arranque.
-var probeRanges = []uint64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000}
+//
+// Se llega a probar hasta 1.000.000 de bloques a propósito: algunos proveedores
+// (o sus planes superiores) aceptan rangos amplios aunque el plan gratuito no,
+// y en ese caso el barrido deja de ser inviable.
+var probeRanges = []uint64{1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000}
 
 // maxLevel1Samples acota el primer nivel de muestreo. Con ~600 muestras se cubre
 // una cadena de 250M de bloques con pasos de ~400k bloques (~28 h en Arbitrum),
@@ -221,6 +226,21 @@ func (s *blockchainProbeService) Probe(ctx context.Context, opts ProbeOptions) (
 	result.ProbeSeconds = time.Since(started).Seconds()
 	if result.ProbeSeconds <= 0 {
 		result.ProbeSeconds = 0.001
+	}
+
+	// Fuentes disponibles para leer los eventos del contrato. La API del
+	// explorador permite ver TODO lo que hay en la dirección del contrato sin
+	// depender del límite de bloques del nodo RPC.
+	result.Sources = []string{"rpc"}
+	if s.explorer != nil {
+		result.Sources = append([]string{"explorer"}, result.Sources...)
+		if msg, pErr := s.explorer.Probe(ctx); pErr == nil {
+			result.ExplorerMessage = msg
+		} else {
+			result.ExplorerMessage = "El explorador no respondió: " + pErr.Error()
+		}
+	} else {
+		result.Sources = append(result.Sources, "explorer (no configurado)")
 	}
 
 	// Se atribuyen los muestreos del último nivel a las regiones finales.
@@ -392,6 +412,7 @@ func (s *blockchainProbeService) sampleActivity(
 	active := []span{{from: 0, to: latest}}
 	lastStride := uint64(0)
 	var lastOutcomes []sampleOutcome
+	foundAny := false
 
 	for _, stride := range strides {
 		if len(active) == 0 {
@@ -417,6 +438,7 @@ func (s *blockchainProbeService) sampleActivity(
 		hot := make([]samplePoint, 0, len(outcomes))
 		for _, oc := range outcomes {
 			if oc.err == nil && oc.events > 0 {
+				foundAny = true
 				hot = append(hot, oc.point)
 			}
 		}
@@ -426,6 +448,14 @@ func (s *blockchainProbeService) sampleActivity(
 		if refined := refineSpans(hot, stride, window, latest); len(refined) > 0 {
 			active = refined
 		}
+	}
+
+	// Si en ningún nivel se vio actividad, NO se devuelve la cadena entera como
+	// "ventana de actividad": eso produciría un plan de barrido absurdo (cientos
+	// de millones de bloques). Se devuelve vacío para que el llamador informe
+	// que hay que usar una API de explorador o un rango de bloques concreto.
+	if !foundAny {
+		return nil, calls, lastStride, lastOutcomes
 	}
 
 	return active, calls, lastStride, lastOutcomes
@@ -626,7 +656,8 @@ func (s *blockchainProbeService) buildScanPlan(in scanPlanInput) domain.Blockcha
 
 	switch {
 	case in.activeBlocks == 0:
-		plan.Notes = append(plan.Notes, "No se detectó actividad del contrato en la cadena. Verifica que CONTRACT_ADDRESS corresponda a esta red.")
+		plan.Notes = append(plan.Notes,
+			"No se detectó actividad del contrato por muestreo. Eso NO significa que no haya comandas: con el límite de bloques del RPC el muestreo casi nunca alcanza a ver eventos aislados. Usá la API del explorador (fuente «explorer») o un rango de bloques concreto para leerlos todos.")
 	case maxRange <= 10:
 		plan.Notes = append(plan.Notes,
 			fmt.Sprintf("El RPC limita a %d bloques por llamada (típico de planes gratuitos). Con varios proveedores RPC en paralelo, o un plan superior, el tiempo baja casi linealmente.", maxRange))

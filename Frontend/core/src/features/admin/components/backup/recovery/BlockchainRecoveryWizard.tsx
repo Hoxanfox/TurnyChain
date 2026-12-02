@@ -79,6 +79,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
   // Escaneo
   const [scanMode, setScanMode] = useState<'all' | 'range'>('all');
+  const [scanSource, setScanSource] = useState<'auto' | 'explorer' | 'rpc'>('auto');
   const [fromBlock, setFromBlock] = useState('');
   const [toBlock, setToBlock] = useState('');
   const [resumeScanChecked, setResumeScanChecked] = useState(true);
@@ -188,9 +189,9 @@ const BlockchainRecoveryWizard: React.FC = () => {
           setError('Indica un rango de bloques válido (from_block ≤ to_block).');
           return;
         }
-        await startScan(token, { mode: 'range', from_block: from, to_block: to, resume: resumeScanChecked });
+        await startScan(token, { mode: 'range', source: scanSource, from_block: from, to_block: to, resume: resumeScanChecked });
       } else {
-        await startScan(token, { mode: 'all', resume: resumeScanChecked });
+        await startScan(token, { mode: 'all', source: scanSource, resume: resumeScanChecked });
       }
       await refreshProgress();
       setNotice('Escaneo iniciado.');
@@ -441,6 +442,25 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
           {probe && (
             <div className="space-y-3">
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
+                <p>
+                  <strong>Contrato:</strong> <span className="font-mono">{probe.contract_address || '—'}</span>
+                </p>
+                <p>
+                  <strong>Fuentes para leer sus eventos:</strong> {probe.sources?.join(' · ') || 'rpc'}
+                </p>
+                {probe.explorer_message && (
+                  <p className="mt-1 text-indigo-800">🔎 {probe.explorer_message}</p>
+                )}
+                {!probe.activity && (
+                  <p className="mt-2 font-medium text-amber-800">
+                    ⚠ El muestreo por RPC no alcanza a ver las comandas (pocos eventos en muchos millones de bloques).
+                    Con la API del explorador se leen todos de una vez: usá «Iniciar escaneo» con fuente
+                    <strong> explorador</strong>.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="Red" value={probe.network} tone="text-slate-800" />
                 <StatCard
@@ -624,6 +644,42 @@ const BlockchainRecoveryWizard: React.FC = () => {
               </>
             )}
 
+            <div>
+              <label className="block text-sm font-medium text-slate-700">Fuente de lectura</label>
+              <div className="mt-1 flex flex-wrap gap-3">
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="radio"
+                    name="scan-source"
+                    checked={scanSource === 'auto'}
+                    onChange={() => setScanSource('auto')}
+                    className="text-teal-600 focus:ring-teal-500"
+                  />
+                  Automática (explorador si hay)
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="radio"
+                    name="scan-source"
+                    checked={scanSource === 'explorer'}
+                    onChange={() => setScanSource('explorer')}
+                    className="text-teal-600 focus:ring-teal-500"
+                  />
+                  API del explorador
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="radio"
+                    name="scan-source"
+                    checked={scanSource === 'rpc'}
+                    onChange={() => setScanSource('rpc')}
+                    className="text-teal-600 focus:ring-teal-500"
+                  />
+                  Nodo RPC (ventanas de bloques)
+                </label>
+              </div>
+            </div>
+
             <label className="inline-flex items-center gap-2 text-sm text-slate-700">
               <input
                 type="checkbox"
@@ -649,6 +705,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-slate-700">
                   Estado: <span className="capitalize">{progress.status}</span>
+                  {progress.source ? ` · fuente ${progress.source}` : ''}
                   {progress.message ? ` · ${progress.message}` : ''}
                 </p>
                 <div className="flex gap-2">
@@ -711,19 +768,28 @@ const BlockchainRecoveryWizard: React.FC = () => {
               </div>
 
               {progress.providers && progress.providers.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {progress.providers.map((p) => (
-                    <span
-                      key={p.provider}
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${
-                        p.healthy ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
-                      }`}
-                      title={p.last_error || ''}
-                    >
-                      {p.provider} · {formatInt(p.calls)} llamadas
-                      {p.errors > 0 ? ` · ${formatInt(p.errors)} err` : ''}
-                    </span>
-                  ))}
+                <div className="space-y-1">
+                  <div className="flex flex-wrap gap-2">
+                    {progress.providers.map((p) => (
+                      <span
+                        key={p.provider}
+                        className={`rounded-full px-3 py-1 text-xs font-medium ${
+                          p.healthy ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        {p.provider} · {formatInt(p.calls)} llamadas
+                        {p.errors > 0 ? ` · ${formatInt(p.errors)} err` : ''}
+                      </span>
+                    ))}
+                  </div>
+                  {progress.providers
+                    .filter((p) => p.last_error)
+                    .map((p) => (
+                      <p key={`err-${p.provider}`} className="text-xs text-red-700">
+                        <FaExclamationTriangle className="mr-1 inline" />
+                        {p.provider}: {p.last_error}
+                      </p>
+                    ))}
                 </div>
               )}
 

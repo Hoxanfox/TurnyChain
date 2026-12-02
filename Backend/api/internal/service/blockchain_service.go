@@ -421,46 +421,11 @@ func (s *blockchainService) LatestBlockNumber() (uint64, error) {
 
 // decodeInvoiceSecuredLog decodifica, desencripta y valida un log del evento
 // InvoiceSecured. Compartido por el escaneo por bloques y por la lectura
-// directa por hash de transacción.
+// directa por hash de transacción (la implementación vive en
+// blockchain_log_decoder.go para poder reutilizarla también desde las APIs de
+// explorador).
 func (s *blockchainService) decodeInvoiceSecuredLog(event abi.Event, lg types.Log) domain.NotarizedBlockchainLog {
-	entry := domain.NotarizedBlockchainLog{
-		TxHash:      lg.TxHash.Hex(),
-		BlockNumber: lg.BlockNumber,
-	}
-
-	values, decErr := event.Inputs.Unpack(lg.Data)
-	if decErr != nil {
-		entry.DecryptError = "no se pudo decodificar el evento: " + decErr.Error()
-		return entry
-	}
-
-	// values[0] = timestamp (uint256), values[1] = encryptedData (string)
-	if len(values) >= 1 {
-		if ts, okTs := values[0].(*big.Int); okTs {
-			entry.BlockTimeUnix = ts.Uint64()
-		}
-	}
-	if len(values) >= 2 {
-		encrypted, okEnc := values[1].(string)
-		if !okEnc || encrypted == "" {
-			entry.DecryptError = "el evento no contiene datos encriptados"
-		} else {
-			plain, dErr := utils.Decrypt(encrypted)
-			if dErr != nil {
-				entry.DecryptError = "no se pudo desencriptar (¿clave INVOICE_ENCRYPTION_KEY incorrecta?): " + dErr.Error()
-			} else {
-				invoice := &domain.BlockchainInvoice{}
-				if uErr := json.Unmarshal([]byte(plain), invoice); uErr != nil {
-					entry.DecryptError = "JSON inválido tras desencriptar: " + uErr.Error()
-				} else {
-					entry.Invoice = invoice
-					entry.HashVerified = invoice.VerifyHash()
-				}
-			}
-		}
-	}
-
-	return entry
+	return decodeInvoiceSecuredLog(event, lg)
 }
 
 // FetchNotarizedInvoices lee los eventos InvoiceSecured emitidos por el contrato en el rango

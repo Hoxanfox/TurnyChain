@@ -12,6 +12,11 @@ type BlockchainScanRequest struct {
 	FromBlock *uint64 `json:"from_block,omitempty"`
 	ToBlock   *uint64 `json:"to_block,omitempty"`
 
+	// Source: "auto" usa la API de explorador si está disponible (rápido y
+	// completo: no tiene el límite de bloques del RPC) y si no, ventanas de RPC.
+	// "explorer" y "rpc" fuerzan una fuente concreta.
+	Source string `json:"source,omitempty"`
+
 	// Window: bloques por ventana de llamada (0 = límite medido del RPC).
 	Window int `json:"window,omitempty"`
 	// Parallelism: consultas simultáneas (0 = valor por defecto).
@@ -35,6 +40,9 @@ type BlockchainScanProviderStat struct {
 type BlockchainScanProgress struct {
 	Status string `json:"status"` // idle | running | paused | cancelling | done | error
 	Mode   string `json:"mode"`
+	// Source indica con qué se está leyendo: "explorer" (API de explorador) o
+	// "rpc" (ventanas de bloques sobre el nodo).
+	Source string `json:"source,omitempty"`
 
 	FromBlock        uint64  `json:"from_block"`
 	ToBlock          uint64  `json:"to_block"`

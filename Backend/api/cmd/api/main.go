@@ -159,8 +159,17 @@ func main() {
 	// "backup vivo" cacheado en la BD (Fase 1) y barrido de la cadena (Fase 2).
 	blockchainInvoiceRepo := repository.NewBlockchainInvoiceRepository(db)
 	blockchainBackupService := service.NewBlockchainBackupService(blockchainInvoiceRepo)
-	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, service.LoadProbeConfigFromEnv())
-	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainBackupService, blockchainProbeService, wsHub)
+
+	// API de explorador (Arbiscan/Blockscout): permite leer TODOS los eventos del
+	// contrato sin depender del límite de bloques del nodo RPC.
+	blockchainExplorer, explorerErr := service.NewExplorerLogSource(service.LoadExplorerConfigFromEnv(), os.Getenv("CONTRACT_ADDRESS"))
+	if explorerErr != nil || blockchainExplorer == nil {
+		log.Printf("⚠️ API de explorador no disponible (%v). Solo se usará el nodo RPC.", explorerErr)
+		blockchainExplorer = nil
+	}
+
+	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, blockchainExplorer, service.LoadProbeConfigFromEnv())
+	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainExplorer, blockchainBackupService, blockchainProbeService, wsHub)
 	blockchainRestoreService := service.NewBlockchainRestoreService(db, blockchainInvoiceRepo)
 	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService, blockchainRestoreService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)

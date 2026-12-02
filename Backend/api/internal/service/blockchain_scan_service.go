@@ -50,8 +50,16 @@ type scanSourceState struct {
 	calls    int
 	errs     int
 	consec   int
-	healthy  bool
-	lastErr  string
+	// unhealthyUntil marca hasta cuándo se descarta temporalmente el proveedor.
+	// Nunca se lo elimina del todo: los errores transitorios (rate limit) se
+	// recuperan solos y no deben dejar el barrido sin proveedores.
+	unhealthyUntil time.Time
+	lastErr        string
+}
+
+// available indica si el proveedor puede usarse ahora mismo.
+func (st *scanSourceState) available() bool {
+	return !time.Now().Before(st.unhealthyUntil)
 }
 
 // scanWindow es una ventana de bloques a leer en una sola llamada al RPC.
@@ -69,6 +77,7 @@ type scanWindowResult struct {
 
 type blockchainScanService struct {
 	sources      []*scanSourceState
+	explorer     ExplorerLogSource
 	backup       BlockchainBackupService
 	probe        BlockchainProbeService
 	broadcaster  ScanProgressBroadcaster
@@ -97,11 +106,18 @@ const (
 	scanMaxFailedRetries   = 500
 	scanBroadcastEvery     = 400 * time.Millisecond
 	scanProviderMaxConsec  = 5
+	// scanProviderCooldown es el tiempo que un proveedor queda apartado tras
+	// varios errores seguidos. Se recupera solo: no se lo descarta para siempre.
+	scanProviderCooldown = 30 * time.Second
+	// scanExplorerChunkBlocks es el tramo de bloques por consulta a la API del
+	// explorador (que, a diferencia del RPC, sí acepta rangos amplios).
+	scanExplorerChunkBlocks = uint64(50000)
 )
 
 // NewBlockchainScanService ensambla el escáner (Creator).
 func NewBlockchainScanService(
 	primary BlockchainLogReader,
+	explorer ExplorerLogSource,
 	backup BlockchainBackupService,
 	probe BlockchainProbeService,
 	broadcaster ScanProgressBroadcaster,
@@ -117,12 +133,12 @@ func NewBlockchainScanService(
 		states = append(states, &scanSourceState{
 			source:   src,
 			maxRange: scanDefaultStep,
-			healthy:  true,
 		})
 	}
 
 	return &blockchainScanService{
 		sources:      states,
+		explorer:     explorer,
 		backup:       backup,
 		probe:        probe,
 		broadcaster:  broadcaster,
@@ -142,6 +158,17 @@ func (s *blockchainScanService) StartScan(req domain.BlockchainScanRequest) (*do
 		return nil, ErrScanAlreadyRunning
 	}
 	s.mu.Unlock()
+
+	// Fuente de lectura: con una API de explorador se leen directamente los
+	// eventos del contrato (sin límite de bloques); si no, se usan ventanas de
+	// bloques sobre los nodos RPC.
+	source := strings.TrimSpace(req.Source)
+	if source == "explorer" && s.explorer == nil {
+		return nil, errors.New("no hay API de explorador configurada: define BLOCKCHAIN_EXPLORER_API_URL (p. ej. https://arbitrum.blockscout.com/api)")
+	}
+	if s.explorer != nil && source != "rpc" {
+		return s.startExplorerScan(req)
+	}
 
 	if len(s.sources) == 0 {
 		return nil, ErrNoScanSources
@@ -274,6 +301,136 @@ func (s *blockchainScanService) Progress() *domain.BlockchainScanProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.snapshotLocked()
+}
+
+// ---------------------------------------------------------------------------
+// Barrido vía API de explorador
+// ---------------------------------------------------------------------------
+
+// startExplorerScan inicia la lectura de todos los eventos del contrato usando
+// una API de explorador (Arbiscan/Blockscout), que a diferencia del nodo RPC
+// permite preguntar "dame los eventos de esta dirección" sin límite de bloques.
+func (s *blockchainScanService) startExplorerScan(req domain.BlockchainScanRequest) (*domain.BlockchainScanProgress, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	from, to := uint64(0), uint64(0)
+	if req.FromBlock != nil {
+		from = *req.FromBlock
+	}
+	if req.ToBlock != nil {
+		to = *req.ToBlock
+	}
+	if to < from {
+		to = from
+	}
+
+	now := time.Now().UTC()
+	s.mu.Lock()
+	s.cancelFn = cancel
+	s.running = true
+	s.pauseReq = false
+	s.paused = false
+	s.failed = nil
+	s.progress = domain.BlockchainScanProgress{
+		Status:    domain.ScanProgressRunning,
+		Mode:      domain.ScanModeAll,
+		Source:    "explorer",
+		FromBlock: from,
+		ToBlock:   to,
+		Message:   "Leyendo los eventos del contrato desde la API del explorador…",
+		Step:      int(s.explorer.MaxResultsPerCall()),
+		StartedAt: &now,
+		UpdatedAt: now,
+	}
+	s.updateDerivedLocked()
+	s.mu.Unlock()
+
+	s.persistCursor(from, to, from, domain.ScanProgressRunning)
+	s.broadcastProgress(true)
+
+	log.Printf("[blockchain-scan] iniciado vía explorador (%s) contrato=%s", s.explorer.Name(), s.contractAddr)
+	go s.runExplorerScan(ctx, from, to)
+
+	return s.Progress(), nil
+}
+
+// runExplorerScan recorre el rango preguntando por los eventos del contrato.
+//
+// Si la API rechaza un tramo por ser demasiado amplio, se parte en dos y se
+// reintenta: así sirve igual con APIs que aceptan todo el historial y con las
+// que limitan el rango de bloques.
+func (s *blockchainScanService) runExplorerScan(ctx context.Context, from, to uint64) {
+	defer s.finishScan(ctx, from, to, to)
+
+	perPage := s.explorer.MaxResultsPerCall()
+	if perPage <= 0 {
+		perPage = 1000
+	}
+
+	queue := []scanWindow{{from: from, to: to}}
+	totalFound := 0
+
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return
+		}
+		if s.pauseRequested() {
+			s.markPaused(queue[0].from, from, to)
+			s.waitForResume(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+		}
+
+		win := queue[0]
+		queue = queue[1:]
+
+		logs, err := s.explorer.FetchLogs(ctx, win.from, win.to, 1, perPage)
+		if err != nil {
+			if win.to > win.from {
+				// Tramo demasiado amplio para esta API: se parte en dos.
+				mid := win.from + (win.to-win.from)/2
+				queue = append([]scanWindow{{from: win.from, to: mid}, {from: mid + 1, to: win.to}}, queue...)
+				s.setStep(int(mid - win.from + 1))
+				continue
+			}
+			s.addFailed(win)
+			s.broadcastProgress(false)
+			continue
+		}
+
+		// Paginar dentro del tramo si la API devuelve resultados por página.
+		all := logs
+		for len(logs) == perPage && ctx.Err() == nil {
+			nextPage := len(all)/perPage + 1
+			logs, err = s.explorer.FetchLogs(ctx, win.from, win.to, nextPage, perPage)
+			if err != nil || len(logs) == 0 {
+				break
+			}
+			all = append(all, logs...)
+		}
+
+		records, found := recordsFromResults([]scanWindowResult{{logs: all}})
+		totalFound += found
+
+		saved := 0
+		if len(records) > 0 {
+			n, saveErr := s.backup.SaveInvoices(records)
+			if saveErr != nil {
+				log.Printf("[blockchain-scan] error guardando %d comandas del explorador: %v", len(records), saveErr)
+				s.incrementErrors(1)
+			}
+			saved = n
+		}
+
+		s.advance(win.to, 1, found, saved)
+		s.persistCursor(from, to, win.to+1, domain.ScanProgressRunning)
+		s.broadcastProgress(false)
+	}
+
+	s.mu.Lock()
+	s.progress.Message = fmt.Sprintf("Lectura del explorador finalizada: %d evento(s)", totalFound)
+	s.mu.Unlock()
 }
 
 // ---------------------------------------------------------------------------
@@ -498,7 +655,7 @@ func (s *blockchainScanService) initialStep() uint64 {
 
 	step := uint64(scanDefaultStep)
 	for _, st := range s.sources {
-		if st.healthy && st.maxRange > step {
+		if st.available() && st.maxRange > step {
 			step = st.maxRange
 		}
 	}
@@ -574,17 +731,46 @@ func (s *blockchainScanService) pickSource(windowSize uint64) *scanSourceState {
 	if len(s.sources) == 0 {
 		return nil
 	}
+
+	now := time.Now()
+	fallback := (*scanSourceState)(nil)
+
 	for i := 0; i < len(s.sources); i++ {
 		s.rotate++
 		st := s.sources[s.rotate%uint64(len(s.sources))]
-		if st.healthy && st.maxRange >= windowSize {
+		if now.Before(st.unhealthyUntil) {
+			continue
+		}
+		if st.maxRange < windowSize {
+			continue
+		}
+		if st.consec == 0 {
+			return st
+		}
+		if fallback == nil {
+			fallback = st
+		}
+	}
+
+	// Si todos están "calientes", igual se usa uno disponible antes que no hacer
+	// nada: mejor reintentar que dejar el tramo sin leer.
+	if fallback != nil {
+		return fallback
+	}
+	for _, st := range s.sources {
+		if now.Before(st.unhealthyUntil) {
+			continue
+		}
+		if st.maxRange >= windowSize {
 			return st
 		}
 	}
-	return nil
+	// Último recurso: cualquiera, aunque esté en cooldown.
+	return s.sources[s.rotate%uint64(len(s.sources))]
 }
 
-// recordSourceResult actualiza el estado de salud de un proveedor.
+// recordSourceResult actualiza el estado de salud de un proveedor. Los errores
+// consecutivos lo apartan temporalmente, pero se recupera solo.
 func (s *blockchainScanService) recordSourceResult(st *scanSourceState, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -592,6 +778,7 @@ func (s *blockchainScanService) recordSourceResult(st *scanSourceState, err erro
 	st.calls++
 	if err == nil {
 		st.consec = 0
+		st.unhealthyUntil = time.Time{}
 		return
 	}
 
@@ -599,7 +786,8 @@ func (s *blockchainScanService) recordSourceResult(st *scanSourceState, err erro
 	st.consec++
 	st.lastErr = trimErr(err)
 	if st.consec >= scanProviderMaxConsec {
-		st.healthy = false
+		st.unhealthyUntil = time.Now().Add(scanProviderCooldown)
+		st.consec = 0
 	}
 }
 
@@ -826,7 +1014,7 @@ func (s *blockchainScanService) providerSnapshot() []domain.BlockchainScanProvid
 			Calls:     st.calls,
 			Errors:    st.errs,
 			LastError: st.lastErr,
-			Healthy:   st.healthy,
+			Healthy:   st.available(),
 		})
 	}
 	return out

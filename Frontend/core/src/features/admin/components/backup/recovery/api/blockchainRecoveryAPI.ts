@@ -62,6 +62,10 @@ export interface ProbeResult {
   limits: ProbeLimits;
   regions: ActivityRegion[];
   activity?: ActivitySpan;
+  /** Fuentes disponibles para leer los eventos del contrato. */
+  sources?: string[];
+  /** Resumen de la comprobación de la API de explorador, si está configurada. */
+  explorer_message?: string;
   scan_plan: ScanPlan;
   probed_at: string;
 }
@@ -79,6 +83,8 @@ export type ScanStatus = 'idle' | 'running' | 'paused' | 'cancelling' | 'done' |
 export interface ScanProgress {
   status: ScanStatus;
   mode: string;
+  /** Fuente con la que se está leyendo: 'explorer' o 'rpc'. */
+  source?: string;
   from_block: number;
   to_block: number;
   total_blocks: number;
@@ -104,6 +110,8 @@ export interface ScanProgress {
 
 export interface ScanRequest {
   mode?: 'all' | 'range';
+  /** Fuente de lectura: 'auto' (explorador si hay, si no RPC), 'explorer' o 'rpc'. */
+  source?: 'auto' | 'explorer' | 'rpc';
   from_block?: number;
   to_block?: number;
   window?: number;
