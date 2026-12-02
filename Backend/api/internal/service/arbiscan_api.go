@@ -414,7 +414,11 @@ type blockSpan struct {
 }
 
 // FetchContractLogs devuelve los eventos del contrato dentro del rango de
-// bloques indicado. La API limita la cantidad de resultados por llamada.
+// bloques indicado.
+//
+// Parámetros según la documentación de Etherscan V2 (module=logs&action=getLogs):
+// chainid, module, action, address, fromBlock, toBlock, page, offset y, opcional,
+// el topic0 para filtrar por evento.
 func (a *ArbiscanAPI) FetchContractLogs(ctx context.Context, contractAddr, topic0 string, fromBlock, toBlock uint64, limit int) ([]ArbiscanLog, error) {
 	if limit <= 0 {
 		limit = a.PageSize()
@@ -424,6 +428,8 @@ func (a *ArbiscanAPI) FetchContractLogs(ctx context.Context, contractAddr, topic
 	params.Set("module", "logs")
 	params.Set("action", "getLogs")
 	params.Set("address", contractAddr)
+	// topic0 pertenece a las variantes "by Topics" / "by Address and Topics":
+	// solo se envía cuando se quiere filtrar por un evento concreto.
 	if strings.TrimSpace(topic0) != "" {
 		params.Set("topic0", topic0)
 	}
@@ -431,7 +437,6 @@ func (a *ArbiscanAPI) FetchContractLogs(ctx context.Context, contractAddr, topic
 	params.Set("toBlock", strconv.FormatUint(toBlock, 10))
 	params.Set("page", "1")
 	params.Set("offset", strconv.Itoa(limit))
-	params.Set("sort", "asc")
 
 	var logs []ArbiscanLog
 	if err := a.get(ctx, params, &logs); err != nil {
