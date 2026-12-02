@@ -535,6 +535,9 @@ type ArbiscanTx struct {
 	To              string `json:"to"`
 	IsError         string `json:"isError"`
 	TxReceiptStatus string `json:"txreceipt_status"`
+	// Input son los datos de entrada de la llamada. En un contrato que no emite
+	// eventos, la comanda vive acá: notarize(orderId, encryptedData).
+	Input string `json:"input"`
 }
 
 // ContractTransaction la convierte al modelo de dominio.
@@ -583,6 +586,39 @@ func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr 
 		return nil, err
 	}
 	return txs, nil
+}
+
+// StreamContractTransactions recorre TODAS las transacciones hechas al contrato
+// y las entrega por tandas.
+//
+// Es la fuente principal cuando el contrato no emite eventos: la comanda vive en
+// los datos de entrada de la transacción (notarize(orderId, encryptedData)).
+func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAddr string, onBatch func([]ArbiscanTx) error) (int, error) {
+	total := 0
+	for page := 1; ; page++ {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+
+		batch, err := a.GetContractTransactions(ctx, contractAddr, page, a.PageSize())
+		if err != nil {
+			return total, err
+		}
+		if len(batch) == 0 {
+			return total, nil
+		}
+
+		if onBatch != nil {
+			if err := onBatch(batch); err != nil {
+				return total, err
+			}
+		}
+		total += len(batch)
+
+		if len(batch) < a.PageSize() {
+			return total, nil
+		}
+	}
 }
 
 // LatestBlock devuelve el último bloque de la red (proxy de eth_blockNumber).

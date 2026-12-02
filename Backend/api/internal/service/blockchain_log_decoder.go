@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -9,21 +10,63 @@ import (
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/utils"
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 )
 
-// decodeInvoiceSecuredLog decodifica, desencripta y valida un log del evento
-// InvoiceSecured, sin importar de dónde venga (nodo RPC o API de explorador).
+// invoiceLogDecoder entiende las dos formas en que una notarización llega a la
+// cadena:
 //
-// Es la única pieza que entiende el formato del evento: así el mismo código
-// sirve para leer logs de eth_getLogs y de una API compatible con Etherscan.
-func decodeInvoiceSecuredLog(event abi.Event, lg types.Log) domain.NotarizedBlockchainLog {
+//   - como EVENTO  InvoiceSecured(string orderId, uint256 timestamp, string data)
+//   - como LLAMADA notarize(string orderId, string encryptedData)  (los datos de
+//     entrada de la transacción)
+//
+// El restaurante puede haber usado una u otra según la versión del contrato, así
+// que el decodificador sabe leer ambas y extraer siempre la misma información.
+type invoiceLogDecoder struct {
+	event  abi.Event
+	method abi.Method
+}
+
+// newInvoiceLogDecoder prepara el decodificador a partir del ABI del contrato.
+func newInvoiceLogDecoder() (*invoiceLogDecoder, error) {
+	parsed, err := abi.JSON(strings.NewReader(contractABIJSON))
+	if err != nil {
+		return nil, err
+	}
+
+	d := &invoiceLogDecoder{}
+
+	if event, ok := parsed.Events["InvoiceSecured"]; ok {
+		d.event = event
+	}
+	if method, ok := parsed.Methods["notarize"]; ok {
+		d.method = method
+	}
+
+	if d.event.ID == (common.Hash{}) && len(d.method.Inputs) == 0 {
+		return nil, errors.New("el ABI no contiene ni el evento InvoiceSecured ni la función notarize")
+	}
+	return d, nil
+}
+
+// EventTopic devuelve el hash del topic0 del evento (para filtrar por él).
+// Devuelve vacío si el ABI no define el evento.
+func (d *invoiceLogDecoder) EventTopic() string {
+	if d == nil || d.event.ID == (common.Hash{}) {
+		return ""
+	}
+	return d.event.ID.Hex()
+}
+
+// decode aplica el decodificador a un log (evento) de la cadena.
+func (d *invoiceLogDecoder) decode(lg types.Log) domain.NotarizedBlockchainLog {
 	entry := domain.NotarizedBlockchainLog{
 		TxHash:      lg.TxHash.Hex(),
 		BlockNumber: lg.BlockNumber,
 	}
 
-	values, decErr := event.Inputs.Unpack(lg.Data)
+	values, decErr := d.event.Inputs.Unpack(lg.Data)
 	if decErr != nil {
 		entry.DecryptError = "no se pudo decodificar el evento: " + decErr.Error()
 		return entry
@@ -36,53 +79,81 @@ func decodeInvoiceSecuredLog(event abi.Event, lg types.Log) domain.NotarizedBloc
 		}
 	}
 	if len(values) >= 2 {
-		encrypted, okEnc := values[1].(string)
-		if !okEnc || encrypted == "" {
-			entry.DecryptError = "el evento no contiene datos encriptados"
+		if encrypted, ok := values[1].(string); ok {
+			d.fillFromEncrypted(&entry, encrypted)
 		} else {
-			plain, dErr := utils.Decrypt(encrypted)
-			if dErr != nil {
-				entry.DecryptError = "no se pudo desencriptar (¿clave INVOICE_ENCRYPTION_KEY incorrecta?): " + dErr.Error()
-			} else {
-				invoice := &domain.BlockchainInvoice{}
-				if uErr := json.Unmarshal([]byte(plain), invoice); uErr != nil {
-					entry.DecryptError = "JSON inválido tras desencriptar: " + uErr.Error()
-				} else {
-					entry.Invoice = invoice
-					entry.HashVerified = invoice.VerifyHash()
-				}
-			}
+			entry.DecryptError = "el evento no contiene datos encriptados"
 		}
 	}
 
 	return entry
 }
 
-// invoiceLogDecoder junta el ABI parseado con el decodificador, para que las
-// fuentes de logs (RPC o explorador) no tengan que conocer el formato del evento.
-type invoiceLogDecoder struct {
-	event abi.Event
-}
+// decodeNotarizeCalldata extrae la comanda de los datos de entrada de una
+// transacción notarize(orderId, encryptedData).
+//
+// Es el camino que usan las comandas cuando el contrato no emite eventos: la
+// información vive en el input de la transacción hacia la dirección del contrato.
+func (d *invoiceLogDecoder) decodeNotarizeCalldata(txHash string, blockNumber uint64, input string) domain.NotarizedBlockchainLog {
+	entry := domain.NotarizedBlockchainLog{
+		TxHash:      txHash,
+		BlockNumber: blockNumber,
+	}
 
-// newInvoiceLogDecoder prepara el decodificador a partir del ABI del contrato.
-func newInvoiceLogDecoder() (*invoiceLogDecoder, error) {
-	parsed, err := abi.JSON(strings.NewReader(contractABIJSON))
+	data := common.FromHex(strings.TrimSpace(input))
+	if len(data) < 4 {
+		entry.DecryptError = "la transacción no contiene datos"
+		return entry
+	}
+
+	// Los datos de entrada traen primero el selector de 4 bytes de la función.
+	// abi.Arguments.Unpack espera solo los argumentos, así que se descarta.
+	if !bytes.Equal(data[:4], d.method.ID) {
+		entry.DecryptError = "la transacción no es una llamada notarize()"
+		return entry
+	}
+
+	values, err := d.method.Inputs.Unpack(data[4:])
 	if err != nil {
-		return nil, err
+		entry.DecryptError = "no se pudo decodificar la llamada: " + err.Error()
+		return entry
 	}
-	event, ok := parsed.Events["InvoiceSecured"]
-	if !ok {
-		return nil, errors.New("el ABI no contiene el evento InvoiceSecured")
+	if len(values) < 2 {
+		entry.DecryptError = "la llamada no tiene los argumentos esperados"
+		return entry
 	}
-	return &invoiceLogDecoder{event: event}, nil
+
+	encrypted, ok := values[1].(string)
+	if !ok || strings.TrimSpace(encrypted) == "" {
+		entry.DecryptError = "la transacción no contiene datos encriptados"
+		return entry
+	}
+
+	d.fillFromEncrypted(&entry, encrypted)
+	return entry
 }
 
-// decode aplica el decodificador a un log concreto.
-func (d *invoiceLogDecoder) decode(lg types.Log) domain.NotarizedBlockchainLog {
-	return decodeInvoiceSecuredLog(d.event, lg)
+// fillFromEncrypted desencripta el payload y valida su hash de integridad.
+func (d *invoiceLogDecoder) fillFromEncrypted(entry *domain.NotarizedBlockchainLog, encrypted string) {
+	plain, err := utils.Decrypt(encrypted)
+	if err != nil {
+		entry.DecryptError = "no se pudo desencriptar (¿clave INVOICE_ENCRYPTION_KEY incorrecta?): " + err.Error()
+		return
+	}
+
+	invoice := &domain.BlockchainInvoice{}
+	if err := json.Unmarshal([]byte(plain), invoice); err != nil {
+		entry.DecryptError = "JSON inválido tras desencriptar: " + err.Error()
+		return
+	}
+
+	entry.Invoice = invoice
+	entry.HashVerified = invoice.VerifyHash()
 }
 
-// EventTopic devuelve el hash del topic0 del evento (para filtrar por él).
-func (d *invoiceLogDecoder) EventTopic() string {
-	return d.event.ID.Hex()
+// decodeInvoiceSecuredLog decodifica un log del evento InvoiceSecured.
+// Se mantiene por compatibilidad con el resto del código.
+func decodeInvoiceSecuredLog(event abi.Event, lg types.Log) domain.NotarizedBlockchainLog {
+	d := &invoiceLogDecoder{event: event}
+	return d.decode(lg)
 }

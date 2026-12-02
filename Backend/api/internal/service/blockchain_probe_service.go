@@ -82,40 +82,97 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 	}
 	result.TotalTx = len(txs)
 
-	// 2) Muestrear las comandas notarizadas del contrato (evento InvoiceSecured).
+	// 2) Muestrear las comandas del contrato. Fuente principal: los datos de
+	// entrada de las transacciones (notarize). Respaldo: los eventos emitidos.
+	txs, txErr := s.api.GetContractTransactions(ctx, s.contractAddr, 1, 10)
+	if txErr == nil {
+		readable := 0
+		for _, tx := range txs {
+			if tx.Failed {
+				continue
+			}
+			if s.decodeTx(tx) {
+				readable++
+			}
+		}
+		result.SampleEvents = readable
+		result.SampleTruncated = len(txs) >= 10
+
+		if readable > 0 {
+			if result.SampleTruncated {
+				result.APIMessage = fmt.Sprintf("La API responde; las transacciones del contrato contienen comandas (se leyeron %d en la muestra).", readable)
+			} else {
+				result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d comanda(s) en las transacciones del contrato.", readable)
+			}
+			result.Notes = append(result.Notes, resultMessageForPlan(s.api.cfg.RateLimitPerSecond))
+			result.ProbeSeconds = s.now().Sub(started).Seconds()
+			return result, nil
+		}
+	}
+
+	// Respaldo: eventos del contrato.
 	topic0 := ""
 	if s.decoder != nil {
 		topic0 = s.decoder.EventTopic()
 	}
 	sample, truncated, sErr := s.api.SampleContractLogs(ctx, s.contractAddr, topic0, 100)
 	if sErr != nil {
-		result.APIMessage = "La API respondió, pero no se pudieron leer los eventos del contrato: " + sErr.Error()
+		result.APIMessage = "La API respondió, pero no se pudieron leer las comandas del contrato: " + sErr.Error()
 		result.ProbeSeconds = s.now().Sub(started).Seconds()
 		return result, nil
 	}
 
-	result.SampleEvents = len(sample)
+	readable := 0
+	for _, lg := range sample {
+		if s.decodeLog(lg) {
+			readable++
+		}
+	}
+	result.SampleEvents = readable
 	result.SampleTruncated = truncated
 
 	switch {
-	case len(sample) == 0:
-		result.APIMessage = "La API responde, pero no se encontraron notarizaciones en el contrato."
+	case readable == 0:
+		result.APIMessage = "La API responde, pero no se pudieron leer comandas del contrato."
 		result.Notes = append(result.Notes,
-			"Verificá que CONTRACT_ADDRESS sea el contrato correcto y que ARBISCAN_API_URL apunte a la red correcta (CHAIN_ID).")
+			"Se buscaron tanto en los datos de entrada de las transacciones como en los eventos del contrato. Verificá CONTRACT_ADDRESS y CHAIN_ID.")
 	case truncated:
-		result.APIMessage = fmt.Sprintf("La API responde; hay más de %d notarizaciones en el contrato (se muestran las primeras).", len(sample))
+		result.APIMessage = fmt.Sprintf("La API responde; las comandas están en los eventos del contrato (se leyeron %d en la muestra).", readable)
 	default:
-		result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d notarización(es) en el contrato.", len(sample))
+		result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d comanda(s) en los eventos del contrato.", readable)
 	}
 
+	result.Notes = append(result.Notes, resultMessageForPlan(s.api.cfg.RateLimitPerSecond))
 	result.Notes = append(result.Notes,
-		fmt.Sprintf("La API se usa a %d petición(es) por segundo (límite del plan): la carga se auto-limita y reintenta sola si pide bajar la velocidad.", s.api.cfg.RateLimitPerSecond),
 		"Todo se lee directamente de la dirección del contrato: no se recorre la cadena de bloques.",
-		"El total exacto de comandas se ve en el paso 2 (Cargar), que recorre todas las ventanas del contrato.",
+		"El total exacto de comandas se ve en el paso 2 (Cargar), que recorre todas las transacciones del contrato.",
 	)
 
 	result.ProbeSeconds = s.now().Sub(started).Seconds()
 	return result, nil
+}
+
+// decodeTx indica si se pudo leer la comanda de una transacción del contrato.
+func (s *blockchainProbeService) decodeTx(tx ArbiscanTx) bool {
+	if s.decoder == nil {
+		return false
+	}
+	entry := s.decoder.decodeNotarizeCalldata(tx.Hash, 0, tx.Input)
+	return entry.DecryptError == "" && entry.Invoice != nil
+}
+
+// decodeLog indica si se pudo leer la comanda de un evento del contrato.
+func (s *blockchainProbeService) decodeLog(lg ArbiscanLog) bool {
+	if s.decoder == nil {
+		return false
+	}
+	entry := s.decoder.decode(lg.toTypesLog())
+	return entry.DecryptError == "" && entry.Invoice != nil
+}
+
+// resultMessageForPlan describe el límite del plan de la API.
+func resultMessageForPlan(rate int) string {
+	return fmt.Sprintf("La API se usa a %d petición(es) por segundo (límite del plan): la carga se auto-limita y reintenta sola si pide bajar la velocidad.", rate)
 }
 
 // networkNameForChain traduce el Chain ID a un nombre legible.
