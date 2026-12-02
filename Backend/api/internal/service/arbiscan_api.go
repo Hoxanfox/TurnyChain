@@ -574,8 +574,95 @@ func (t ArbiscanTx) blockNumberValue() uint64 {
 	return 0
 }
 
-// GetContractTransactions devuelve una página de las transacciones del contrato.
-func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr string, page, offset int) ([]ArbiscanTx, error) {
+// arbiscanMaxRecordsPerQuery es el máximo de registros que la API de Etherscan
+// devuelve por consulta, aunque se pague. Si un rango devuelve esa cantidad,
+// puede haber más y hay que partirlo en dos.
+const arbiscanMaxRecordsPerQuery = 10000
+
+// StreamContractTransactions recorre TODAS las transacciones hechas al contrato
+// y las entrega por tandas.
+//
+// Es la fuente principal cuando el contrato no emite eventos: la comanda vive en
+// los datos de entrada de la transacción (notarize(orderId, encryptedData)).
+//
+// Ojo con el límite de la API: devuelve como máximo 10.000 registros por
+// consulta aunque se pague. Por eso se camina por rangos de bloques y, si un
+// rango llega a ese tope, se parte en dos y se relee: así nunca se queda corto.
+func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAddr string, onBatch func([]ArbiscanTx) error) (int, error) {
+	total := 0
+	to := a.resolveToBlock(ctx)
+	stack := []blockSpan{{from: 0, to: to}}
+
+	for len(stack) > 0 {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+
+		span := stack[0]
+		stack = stack[1:]
+
+		batch, err := a.fetchTransactionsRange(ctx, contractAddr, span.from, span.to)
+		if err != nil {
+			// Rango demasiado amplio para la API: se parte en dos.
+			if span.to > span.from {
+				mid := span.from + (span.to-span.from)/2
+				stack = append([]blockSpan{{from: span.from, to: mid}, {from: mid + 1, to: span.to}}, stack...)
+				continue
+			}
+			return total, fmt.Errorf("bloque %d: %w", span.from, err)
+		}
+
+		// Si el rango devolvió todo lo que la API permite entregar, puede haber
+		// más transacciones que no llegó a devolver: se parte y se relee cada mitad.
+		if len(batch) >= arbiscanMaxRecordsPerQuery && span.to > span.from {
+			mid := span.from + (span.to-span.from)/2
+			stack = append([]blockSpan{{from: span.from, to: mid}, {from: mid + 1, to: span.to}}, stack...)
+			continue
+		}
+
+		if len(batch) > 0 && onBatch != nil {
+			if err := onBatch(batch); err != nil {
+				return total, err
+			}
+		}
+		total += len(batch)
+	}
+
+	return total, nil
+}
+
+// fetchTransactionsRange pagina las transacciones de un rango de bloques hasta
+// agotarlo o hasta llegar al máximo de registros por consulta.
+func (a *ArbiscanAPI) fetchTransactionsRange(ctx context.Context, contractAddr string, from, to uint64) ([]ArbiscanTx, error) {
+	out := make([]ArbiscanTx, 0, 256)
+
+	for page := 1; ; page++ {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+
+		batch, err := a.GetContractTransactionsRange(ctx, contractAddr, from, to, page, a.PageSize())
+		if err != nil {
+			return out, err
+		}
+		if len(batch) == 0 {
+			return out, nil
+		}
+
+		out = append(out, batch...)
+
+		if len(batch) < a.PageSize() {
+			return out, nil
+		}
+		if len(out) >= arbiscanMaxRecordsPerQuery {
+			return out, nil
+		}
+	}
+}
+
+// GetContractTransactionsRange devuelve una página de las transacciones del
+// contrato dentro de un rango de bloques concreto.
+func (a *ArbiscanAPI) GetContractTransactionsRange(ctx context.Context, contractAddr string, fromBlock, toBlock uint64, page, offset int) ([]ArbiscanTx, error) {
 	if page <= 0 {
 		page = 1
 	}
@@ -587,8 +674,8 @@ func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr 
 	params.Set("module", "account")
 	params.Set("action", "txlist")
 	params.Set("address", contractAddr)
-	params.Set("startblock", "0")
-	params.Set("endblock", strconv.FormatUint(a.resolveToBlock(ctx), 10))
+	params.Set("startblock", strconv.FormatUint(fromBlock, 10))
+	params.Set("endblock", strconv.FormatUint(toBlock, 10))
 	params.Set("page", strconv.Itoa(page))
 	params.Set("offset", strconv.Itoa(offset))
 	params.Set("sort", "asc")
@@ -603,37 +690,11 @@ func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr 
 	return txs, nil
 }
 
-// StreamContractTransactions recorre TODAS las transacciones hechas al contrato
-// y las entrega por tandas.
-//
-// Es la fuente principal cuando el contrato no emite eventos: la comanda vive en
-// los datos de entrada de la transacción (notarize(orderId, encryptedData)).
-func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAddr string, onBatch func([]ArbiscanTx) error) (int, error) {
-	total := 0
-	for page := 1; ; page++ {
-		if ctx.Err() != nil {
-			return total, ctx.Err()
-		}
-
-		batch, err := a.GetContractTransactions(ctx, contractAddr, page, a.PageSize())
-		if err != nil {
-			return total, err
-		}
-		if len(batch) == 0 {
-			return total, nil
-		}
-
-		if onBatch != nil {
-			if err := onBatch(batch); err != nil {
-				return total, err
-			}
-		}
-		total += len(batch)
-
-		if len(batch) < a.PageSize() {
-			return total, nil
-		}
-	}
+// GetContractTransactions devuelve una página de las transacciones del contrato
+// desde su inicio (sin acotar bloques). Para lecturas completas usá
+// StreamContractTransactions, que respeta el máximo de la API.
+func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr string, page, offset int) ([]ArbiscanTx, error) {
+	return a.GetContractTransactionsRange(ctx, contractAddr, 0, a.resolveToBlock(ctx), page, offset)
 }
 
 // LatestBlock devuelve el último bloque de la red (proxy de eth_blockNumber).
