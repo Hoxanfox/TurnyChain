@@ -233,7 +233,7 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 	txs, err := s.api.GetContractTransactions(ctx, s.contractAddr, 1, limit)
 	if err == nil {
 		for _, tx := range txs {
-			if tx.Failed() {
+			if tx.Failed() || tx.IsContractCreation() {
 				continue
 			}
 			records = append(records, s.txToRecord(tx))
@@ -300,7 +300,7 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 
 		records := make([]*domain.BlockchainInvoiceRecord, 0, len(txs))
 		for _, tx := range txs {
-			if tx.Failed() {
+			if tx.Failed() || tx.IsContractCreation() {
 				continue
 			}
 			records = append(records, s.txToRecord(tx))
