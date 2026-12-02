@@ -19,7 +19,7 @@ import {
   errMessage,
   exportBackupFile,
   getBackupStatus,
-  getContractTransactions,
+  getContractEvents,
   importBackupFile,
   listBackupInvoices,
   pauseScan,
@@ -31,7 +31,7 @@ import {
   type BackupImportResult,
   type BackupStatus,
   type BackupVerifyResult,
-  type ContractTransactionPage,
+  type ContractEventsPage,
   type InvoicePage,
   type ProbeResult,
   type RestoreRequest,
@@ -40,32 +40,26 @@ import {
 import { useBlockchainScanProgress } from './hooks/useBlockchainScanProgress';
 import InvoiceRecoveryTable from './InvoiceRecoveryTable';
 
-type Step = 'diagnostico' | 'escaneo' | 'revision' | 'restauracion';
+type Step = 'diagnostico' | 'carga' | 'revision' | 'restauracion';
 type InvoiceFilter = 'all' | 'missing' | 'existing' | 'error' | 'unverified';
 type RestoreMode = 'missing_only' | 'deep_repair';
 
 const STEPS: { id: Step; label: string }[] = [
   { id: 'diagnostico', label: 'Diagnóstico' },
-  { id: 'escaneo', label: 'Descubrir' },
+  { id: 'carga', label: 'Cargar' },
   { id: 'revision', label: 'Revisar' },
   { id: 'restauracion', label: 'Restaurar' },
 ];
 
 const fmt = new Intl.NumberFormat('es-CO');
 const formatInt = (n: number) => fmt.format(n ?? 0);
-
-const confidenceLabel: Record<string, string> = {
-  unknown: 'desconocida',
-  low: 'baja',
-  medium: 'media',
-  high: 'alta',
-};
+const formatMoney = (n: number) => `$${(n ?? 0).toFixed(2)}`;
 
 /**
- * Asistente de recuperación de comandas desde blockchain.
+ * Asistente de recuperación de comandas desde Arbiscan.
  *
- * Cuatro pasos: descubrir qué hay en la cadena, escanearlo con progreso en vivo,
- * revisar qué falta y restaurarlo sin duplicar registros.
+ * Cuatro pasos: ver qué hay en la dirección del contrato, cargarlo al cache
+ * local, revisar qué falta y restaurarlo sin duplicar registros.
  */
 const BlockchainRecoveryWizard: React.FC = () => {
   const token = useSelector((state: RootState) => state.auth.token);
@@ -78,17 +72,8 @@ const BlockchainRecoveryWizard: React.FC = () => {
   // Diagnóstico
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
-
-  // Escaneo
-  const [scanMode, setScanMode] = useState<'all' | 'range'>('all');
-  const [scanSource, setScanSource] = useState<'auto' | 'transactions' | 'explorer' | 'rpc'>('auto');
-  const [fromBlock, setFromBlock] = useState('');
-  const [toBlock, setToBlock] = useState('');
-  const [resumeScanChecked, setResumeScanChecked] = useState(true);
-
-  // Transacciones del contrato (vista previa)
-  const [contractTx, setContractTx] = useState<ContractTransactionPage | null>(null);
-  const [contractTxLoading, setContractTxLoading] = useState(false);
+  const [contractEvents, setContractEvents] = useState<ContractEventsPage | null>(null);
+  const [eventsLoading, setEventsLoading] = useState(false);
 
   // Revisión
   const [page, setPage] = useState<InvoicePage | null>(null);
@@ -111,7 +96,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
   const { progress, refresh: refreshProgress } = useBlockchainScanProgress({
     token,
-    enabled: step === 'escaneo',
+    enabled: step === 'carga',
   });
 
   const resetFeedback = () => {
@@ -169,60 +154,49 @@ const BlockchainRecoveryWizard: React.FC = () => {
     resetFeedback();
     setBusy(true);
     try {
-      const result = await probeRecovery(token);
-      setProbe(result);
-      setNotice('Reconocimiento completado.');
+      setProbe(await probeRecovery(token));
+      setNotice('Comprobación completada.');
     } catch (e: unknown) {
-      setError(errMessage(e, 'No se pudo ejecutar el reconocimiento.'));
+      setError(errMessage(e, 'No se pudo comprobar la conexión con Arbiscan.'));
     } finally {
       setBusy(false);
     }
   };
 
-  // Muestra las transacciones hechas al contrato: una por notarización.
-  const loadContractTransactions = async () => {
+  // Muestra las comandas notarizadas del contrato, ya decodificadas.
+  const loadContractEvents = async () => {
     if (!token) return;
     resetFeedback();
-    setContractTxLoading(true);
+    setEventsLoading(true);
     try {
-      setContractTx(await getContractTransactions(token, 50));
+      setContractEvents(await getContractEvents(token, 50));
     } catch (e: unknown) {
-      setError(errMessage(e, 'No se pudieron leer las transacciones del contrato.'));
+      setError(errMessage(e, 'No se pudieron leer las comandas del contrato.'));
     } finally {
-      setContractTxLoading(false);
+      setEventsLoading(false);
     }
   };
 
   // ---------------------------------------------------------------------------
-  // Escaneo
+  // Carga al cache
   // ---------------------------------------------------------------------------
 
-  const handleStartScan = async () => {
+  const handleStartLoad = async () => {
     if (!token) return;
     resetFeedback();
     setBusy(true);
     try {
-      if (scanMode === 'range') {
-        const from = Number(fromBlock);
-        const to = Number(toBlock);
-        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from) {
-          setError('Indica un rango de bloques válido (from_block ≤ to_block).');
-          return;
-        }
-        await startScan(token, { mode: 'range', source: scanSource, from_block: from, to_block: to, resume: resumeScanChecked });
-      } else {
-        await startScan(token, { mode: 'all', source: scanSource, resume: resumeScanChecked });
-      }
+      await startScan(token, { mode: 'all' });
       await refreshProgress();
-      setNotice('Escaneo iniciado.');
+      setNotice('Carga iniciada.');
     } catch (e: unknown) {
-      setError(errMessage(e, 'No se pudo iniciar el escaneo.'));
+      setError(errMessage(e, 'No se pudo iniciar la carga.'));
     } finally {
       setBusy(false);
     }
   };
 
-  const runScanAction = async (action: 'pause' | 'resume' | 'cancel') => {
+  const runLoadAction = async (action: 'pause' | 'resume' | 'cancel') => {
     if (!token) return;
     resetFeedback();
     try {
@@ -231,7 +205,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
       else await cancelScan(token);
       await refreshProgress();
     } catch (e: unknown) {
-      setError(errMessage(e, 'No se pudo actualizar el escaneo.'));
+      setError(errMessage(e, 'No se pudo actualizar la carga.'));
     }
   };
 
@@ -293,7 +267,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
         void loadInvoices();
       }
     } catch (e: unknown) {
-      setError(errMessage(e, 'No se pudo restaurar las comandas.'));
+      setError(errMessage(e, 'No se pudieron restaurar las comandas.'));
     } finally {
       setRestoring(false);
     }
@@ -384,8 +358,8 @@ const BlockchainRecoveryWizard: React.FC = () => {
   // Render
   // ---------------------------------------------------------------------------
 
-  const scanRunning = progress?.status === 'running';
-  const scanPaused = progress?.status === 'paused';
+  const loadRunning = progress?.status === 'running';
+  const loadPaused = progress?.status === 'paused';
 
   return (
     <div className="space-y-6">
@@ -393,11 +367,11 @@ const BlockchainRecoveryWizard: React.FC = () => {
       <div className="rounded-xl border border-teal-200 bg-teal-50 p-5">
         <div className="flex items-center gap-2 text-teal-800">
           <FaDatabase />
-          <h2 className="text-xl font-bold">Recuperación de comandas desde Blockchain</h2>
+          <h2 className="text-xl font-bold">Recuperación de comandas desde Arbiscan</h2>
         </div>
         <p className="mt-1 text-sm text-teal-700">
-          Descubre, escanea y restaura tus comandas notarizadas sin duplicar registros. Todo el proceso es
-          pausable, reanudable y reversible mediante una simulación previa.
+          Con la API key de Arbiscan y la dirección del contrato se lee todo lo que hay en ella: cada
+          notarización es una transacción que Arbiscan ya indexó. No se recorre la cadena de bloques.
         </p>
       </div>
 
@@ -437,8 +411,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
             <div>
               <h3 className="text-lg font-semibold text-slate-800">1 · Diagnóstico</h3>
               <p className="text-sm text-slate-600">
-                Mide los límites reales de tu nodo RPC y localiza la ventana de actividad del contrato. No hace
-                falta barrer toda la cadena.
+                Comprueba la conexión con Arbiscan y cuenta qué hay en la dirección del contrato.
               </p>
             </div>
             <button
@@ -447,9 +420,127 @@ const BlockchainRecoveryWizard: React.FC = () => {
               className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <FaSearch />
-              {busy ? 'Analizando…' : 'Ejecutar reconocimiento'}
+              {busy ? 'Analizando…' : 'Comprobar ahora'}
             </button>
           </div>
+
+          {probe && (
+            <div className="space-y-3">
+              <div
+                className={`rounded-lg border p-4 text-sm ${
+                  probe.configured ? 'border-indigo-200 bg-indigo-50 text-indigo-900' : 'border-red-200 bg-red-50 text-red-800'
+                }`}
+              >
+                <p>
+                  <strong>Contrato:</strong> <span className="font-mono">{probe.contract_address || '—'}</span> ·{' '}
+                  <strong>Red:</strong> {probe.network} · <strong>Fuente:</strong> {probe.provider}
+                </p>
+                <p className="mt-1">🔎 {probe.api_message}</p>
+                {!probe.configured && (
+                  <p className="mt-2 font-medium">
+                    Definí <code className="rounded bg-red-100 px-1">ARBISCAN_API_KEY</code> en el .env del backend y
+                    reiniciá.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard label="Notarizaciones en el contrato" value={formatInt(probe.total_events)} tone="text-indigo-700" />
+                <StatCard label="Transacciones" value={formatInt(probe.total_tx)} tone="text-slate-800" />
+                <StatCard label="Llamadas necesarias" value={formatInt(probe.estimated_calls)} tone="text-slate-800" />
+                <StatCard label="Tiempo estimado" value={probe.eta_pretty} tone="text-amber-700" />
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                <p>
+                  <strong>API:</strong> {probe.rate_limit_per_sec} petición(es)/segundo ·{' '}
+                  <strong>Resultados por página:</strong> {formatInt(probe.page_size)} ·{' '}
+                  <strong>Comprobación:</strong> {probe.probe_seconds.toFixed(2)} s
+                </p>
+                {probe.notes?.map((n) => (
+                  <p key={n} className="mt-1 text-amber-700">
+                    ⚠ {n}
+                  </p>
+                ))}
+              </div>
+
+              {/* Ver las comandas del contrato */}
+              <div className="rounded-lg border border-teal-200 bg-teal-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-semibold text-teal-900">Comandas en la dirección del contrato</h4>
+                    <p className="text-sm text-teal-800">
+                      Mirá qué hay antes de cargarlo: cada fila es una notarización, ya decodificada.
+                    </p>
+                  </div>
+                  <button
+                    onClick={loadContractEvents}
+                    disabled={eventsLoading}
+                    className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <FaSearch />
+                    {eventsLoading ? 'Leyendo…' : 'Ver comandas'}
+                  </button>
+                </div>
+
+                {contractEvents && (
+                  <div className="mt-3">
+                    <p className="text-sm text-teal-900">
+                      <strong>{formatInt(contractEvents.total)}</strong> comanda(s) vía {contractEvents.source}
+                      {contractEvents.truncated ? ' (mostrando las primeras)' : ''} ·{' '}
+                      {contractEvents.seconds.toFixed(2)} s
+                    </p>
+                    <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-teal-200 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 bg-teal-100 text-teal-800">
+                          <tr>
+                            <th className="px-2 py-1">Comanda</th>
+                            <th className="px-2 py-1">Mesa</th>
+                            <th className="px-2 py-1">Mesero</th>
+                            <th className="px-2 py-1">Total</th>
+                            <th className="px-2 py-1">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {contractEvents.items.map((e) => (
+                            <tr key={e.tx_hash} className="border-t border-teal-50">
+                              <td className="px-2 py-1 font-mono">{(e.order_id || e.tx_hash).slice(0, 12)}…</td>
+                              <td className="px-2 py-1">{e.table_number || '—'}</td>
+                              <td className="px-2 py-1">{e.waiter_name || '—'}</td>
+                              <td className="px-2 py-1">{e.readable ? formatMoney(e.total) : '—'}</td>
+                              <td className="px-2 py-1">
+                                {!e.readable ? (
+                                  <span className="text-red-700">{e.error || 'no legible'}</span>
+                                ) : e.hash_verified ? (
+                                  <span className="text-emerald-700">ok</span>
+                                ) : (
+                                  <span className="text-rose-700">hash inválido</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                          {contractEvents.items.length === 0 && (
+                            <tr>
+                              <td colSpan={5} className="px-2 py-4 text-center text-slate-500">
+                                No se encontraron comandas en el contrato.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setStep('carga')}
+                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 font-medium text-white transition hover:bg-teal-700"
+              >
+                Continuar a la carga →
+              </button>
+            </div>
+          )}
 
           {status && (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -460,137 +551,6 @@ const BlockchainRecoveryWizard: React.FC = () => {
             </div>
           )}
 
-          {probe && (
-            <div className="space-y-3">
-              <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">
-                <p>
-                  <strong>Contrato:</strong> <span className="font-mono">{probe.contract_address || '—'}</span>
-                </p>
-                <p>
-                  <strong>Fuentes para leer sus eventos:</strong> {probe.sources?.join(' · ') || 'rpc'}
-                </p>
-                {probe.explorer_message && (
-                  <p className="mt-1 text-indigo-800">🔎 {probe.explorer_message}</p>
-                )}
-                {!probe.activity && (
-                  <p className="mt-2 font-medium text-amber-800">
-                    ⚠ El muestreo por RPC no alcanza a ver las comandas (pocos eventos en muchos millones de bloques).
-                    Con la API del explorador se leen todos de una vez: usá «Iniciar escaneo» con fuente
-                    <strong> explorador</strong>.
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Red" value={probe.network} tone="text-slate-800" />
-                <StatCard
-                  label="Límite del RPC"
-                  value={`${formatInt(probe.limits.max_block_range)} bloques/llamada`}
-                  tone="text-slate-800"
-                />
-                <StatCard label="Comandas estimadas" value={`~${formatInt(probe.scan_plan.estimated_events)}`} tone="text-indigo-700" />
-                <StatCard label="ETA del escaneo" value={probe.scan_plan.eta_pretty} tone="text-amber-700" />
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                <p>
-                  <strong>Ventana de actividad:</strong>{' '}
-                  {probe.activity
-                    ? `bloques ${formatInt(probe.activity.from_block)} → ${formatInt(probe.activity.to_block)} (${formatInt(probe.activity.blocks)} bloques, ±${formatInt(probe.activity.margin_blocks)})`
-                    : 'sin actividad detectada'}
-                </p>
-                <p>
-                  <strong>Proveedores:</strong> {probe.provider} · <strong>Último bloque:</strong>{' '}
-                  {formatInt(probe.latest_block)} · <strong>Confianza de la estimación:</strong>{' '}
-                  {confidenceLabel[probe.scan_plan.events_confidence] ?? probe.scan_plan.events_confidence}
-                </p>
-                <p>
-                  <strong>Llamadas estimadas:</strong> {formatInt(probe.scan_plan.rpc_calls_needed)} ·{' '}
-                  <strong>Tamaño del respaldo:</strong> ~{formatInt(Math.round(probe.scan_plan.estimated_backup_kb / 1024))} MB
-                </p>
-                {probe.scan_plan.notes?.map((n) => (
-                  <p key={n} className="mt-1 text-amber-700">
-                    ⚠ {n}
-                  </p>
-                ))}
-              </div>
-
-              <button
-                onClick={() => setStep('escaneo')}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 font-medium text-white transition hover:bg-teal-700"
-              >
-                Continuar al escaneo →
-              </button>
-            </div>
-          )}
-
-          {/* Transacciones del contrato (una por notarización) */}
-          <div className="rounded-lg border border-teal-200 bg-teal-50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h4 className="font-semibold text-teal-900">Transacciones del contrato</h4>
-                <p className="text-sm text-teal-800">
-                  Cada notarización de comanda es una transacción hacia el contrato. Acá se listan
-                  directamente, sin recorrer bloques.
-                </p>
-              </div>
-              <button
-                onClick={loadContractTransactions}
-                disabled={contractTxLoading}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <FaSearch />
-                {contractTxLoading ? 'Leyendo…' : 'Ver transacciones'}
-              </button>
-            </div>
-
-            {contractTx && (
-              <div className="mt-3">
-                <p className="text-sm text-teal-900">
-                  <strong>{formatInt(contractTx.total)}</strong> transacción(es) vía {contractTx.source}
-                  {contractTx.truncated ? ' (mostrando las primeras)' : ''} · {contractTx.seconds.toFixed(2)} s
-                </p>
-                <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-teal-200 bg-white">
-                  <table className="w-full text-left text-xs">
-                    <thead className="sticky top-0 bg-teal-100 text-teal-800">
-                      <tr>
-                        <th className="px-2 py-1">Tx</th>
-                        <th className="px-2 py-1">Bloque</th>
-                        <th className="px-2 py-1">Fecha</th>
-                        <th className="px-2 py-1">Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contractTx.items.map((t) => (
-                        <tr key={t.tx_hash} className="border-t border-teal-50">
-                          <td className="px-2 py-1 font-mono">{t.tx_hash.slice(0, 14)}…</td>
-                          <td className="px-2 py-1">{formatInt(t.block_number)}</td>
-                          <td className="px-2 py-1">
-                            {t.timestamp ? new Date(t.timestamp).toLocaleString('es-CO') : '—'}
-                          </td>
-                          <td className="px-2 py-1">
-                            {t.failed ? (
-                              <span className="text-red-700">revertida</span>
-                            ) : (
-                              <span className="text-emerald-700">ok</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {contractTx.items.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="px-2 py-4 text-center text-slate-500">
-                            No se encontraron transacciones hacia el contrato.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* Respaldo del cache: fuera de esta máquina */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -598,8 +558,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
                 <h4 className="font-semibold text-slate-800">Respaldo del cache local</h4>
                 <p className="text-sm text-slate-600">
                   Descargá un archivo <code className="rounded bg-slate-200 px-1">.json.gz</code> con todas las
-                  comandas cacheadas y guardalo fuera de esta computadora. Podés importarlo en otra instalación
-                  sin volver a escanear la blockchain.
+                  comandas cacheadas y guardalo fuera de esta computadora.
                 </p>
               </div>
 
@@ -641,7 +600,9 @@ const BlockchainRecoveryWizard: React.FC = () => {
               <p className="mt-3 text-sm text-slate-700">
                 Importación: <strong>{formatInt(importResult.records_saved)}</strong> de{' '}
                 {formatInt(importResult.records_read)} registro(s) ·{' '}
-                {importResult.invalid_lines > 0 ? `${formatInt(importResult.invalid_lines)} línea(s) inválidas · ` : ''}
+                {importResult.invalid_lines > 0
+                  ? `${formatInt(importResult.invalid_lines)} línea(s) inválidas · `
+                  : ''}
                 {importResult.gzipped ? 'archivo comprimido' : 'JSON plano'} · {importResult.seconds.toFixed(2)} s
               </p>
             )}
@@ -652,8 +613,7 @@ const BlockchainRecoveryWizard: React.FC = () => {
                   Verificación: <strong>{formatInt(verifyResult.checked)}</strong> comprobadas ·{' '}
                   <strong className="text-emerald-700">{formatInt(verifyResult.valid)} válidas</strong> ·{' '}
                   <strong className="text-rose-700">{formatInt(verifyResult.hash_invalid)} con hash inválido</strong> ·{' '}
-                  {formatInt(verifyResult.unreadable)} ilegibles · {formatInt(verifyResult.updated)} flag(s)
-                  corregido(s)
+                  {formatInt(verifyResult.unreadable)} ilegibles · {formatInt(verifyResult.updated)} flag(s) corregido(s)
                 </p>
                 {verifyResult.warnings && verifyResult.warnings.length > 0 && (
                   <ul className="mt-2 max-h-32 space-y-1 overflow-auto rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
@@ -668,136 +628,24 @@ const BlockchainRecoveryWizard: React.FC = () => {
         </div>
       )}
 
-      {/* ---------------- 2. Escaneo ---------------- */}
-      {step === 'escaneo' && (
+      {/* ---------------- 2. Carga ---------------- */}
+      {step === 'carga' && (
         <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="text-lg font-semibold text-slate-800">2 · Descubrir comandas</h3>
-
-          <div className="flex flex-wrap items-end gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <label className="block text-sm font-medium text-slate-700">¿Qué querés escanear?</label>
-              <div className="mt-1 flex gap-3">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-mode"
-                    checked={scanMode === 'all'}
-                    onChange={() => setScanMode('all')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  Actividad detectada (recomendado)
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-mode"
-                    checked={scanMode === 'range'}
-                    onChange={() => setScanMode('range')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  Rango de bloques
-                </label>
-              </div>
-            </div>
-
-            {scanMode === 'range' && (
-              <>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700" htmlFor="rc-from">
-                    Bloque inicial
-                  </label>
-                  <input
-                    id="rc-from"
-                    type="number"
-                    min={0}
-                    value={fromBlock}
-                    onChange={(e) => setFromBlock(e.target.value)}
-                    className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700" htmlFor="rc-to">
-                    Bloque final
-                  </label>
-                  <input
-                    id="rc-to"
-                    type="number"
-                    min={0}
-                    value={toBlock}
-                    onChange={(e) => setToBlock(e.target.value)}
-                    className="mt-1 w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                  />
-                </div>
-              </>
-            )}
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Fuente de lectura</label>
-              <div className="mt-1 flex flex-wrap gap-3">
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-source"
-                    checked={scanSource === 'transactions'}
-                    onChange={() => setScanSource('transactions')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  <strong>Transacciones del contrato (recomendado)</strong>
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-source"
-                    checked={scanSource === 'auto'}
-                    onChange={() => setScanSource('auto')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  Automática
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-source"
-                    checked={scanSource === 'explorer'}
-                    onChange={() => setScanSource('explorer')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  API del explorador (logs)
-                </label>
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="scan-source"
-                    checked={scanSource === 'rpc'}
-                    onChange={() => setScanSource('rpc')}
-                    className="text-teal-600 focus:ring-teal-500"
-                  />
-                  Nodo RPC (ventanas de bloques)
-                </label>
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                Cada notarización es una transacción hacia el contrato: listarlas es directo y no hay que recorrer
-                bloques.
+              <h3 className="text-lg font-semibold text-slate-800">2 · Cargar comandas al cache local</h3>
+              <p className="text-sm text-slate-600">
+                Se leen todas las notarizaciones del contrato desde Arbiscan y se guardan en el cache local.
+                Es idempotente: repetir la carga nunca duplica comandas.
               </p>
             </div>
-
-            <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={resumeScanChecked}
-                onChange={(e) => setResumeScanChecked(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-              />
-              Reanudar desde el cursor guardado
-            </label>
-
             <button
-              onClick={handleStartScan}
-              disabled={busy || scanRunning}
+              onClick={handleStartLoad}
+              disabled={busy || loadRunning}
               className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 font-medium text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <FaPlay />
-              Iniciar escaneo
+              Iniciar carga
             </button>
           </div>
 
@@ -806,29 +654,28 @@ const BlockchainRecoveryWizard: React.FC = () => {
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium text-slate-700">
                   Estado: <span className="capitalize">{progress.status}</span>
-                  {progress.source ? ` · fuente ${progress.source}` : ''}
                   {progress.message ? ` · ${progress.message}` : ''}
                 </p>
                 <div className="flex gap-2">
-                  {scanRunning && (
+                  {loadRunning && (
                     <button
-                      onClick={() => void runScanAction('pause')}
+                      onClick={() => void runLoadAction('pause')}
                       className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-800 transition hover:bg-amber-100"
                     >
                       <FaPause /> Pausar
                     </button>
                   )}
-                  {scanPaused && (
+                  {loadPaused && (
                     <button
-                      onClick={() => void runScanAction('resume')}
+                      onClick={() => void runLoadAction('resume')}
                       className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm text-emerald-800 transition hover:bg-emerald-100"
                     >
                       <FaPlay /> Reanudar
                     </button>
                   )}
-                  {(scanRunning || scanPaused) && (
+                  {(loadRunning || loadPaused) && (
                     <button
-                      onClick={() => void runScanAction('cancel')}
+                      onClick={() => void runLoadAction('cancel')}
                       className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-sm text-red-800 transition hover:bg-red-100"
                     >
                       <FaStop /> Cancelar
@@ -852,61 +699,32 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3 text-sm text-slate-700 lg:grid-cols-4">
                 <p>
-                  {progress.source === 'transactions' ? (
-                    <>
-                      🧾 <strong>{formatInt(progress.processed_tx ?? 0)}</strong> transacción(es) leídas
-                    </>
-                  ) : (
-                    <>
-                      <strong>{progress.percent.toFixed(1)}%</strong> · {formatInt(progress.scanned_blocks)} /{' '}
-                      {formatInt(progress.total_blocks)} bloques
-                    </>
-                  )}
+                  <strong>{progress.percent.toFixed(1)}%</strong> · {formatInt(progress.processed_events)}
+                  {progress.total_events > 0 ? ` / ${formatInt(progress.total_events)}` : ''} comandas leídas
                 </p>
                 <p>
-                  📦 <strong>{formatInt(progress.saved_invoices)}</strong> comandas guardadas ·{' '}
-                  {formatInt(progress.logs_found)} eventos
+                  📦 <strong>{formatInt(progress.saved_invoices)}</strong> guardadas · página {formatInt(progress.page)}
                 </p>
                 <p>
-                  ⚡ {formatInt(Math.round(progress.blocks_per_second))} bloques/s · ⏱ ETA {progress.eta_pretty}
+                  ⚡ {formatInt(progress.requests)} llamadas · ⏱ ETA {progress.eta_pretty}
                 </p>
                 <p>
-                  {progress.errors > 0 ? `⚠ ${formatInt(progress.errors)} errores` : 'Sin errores'} · ventana{' '}
-                  {formatInt(progress.step)} bloques
+                  {progress.errors > 0 ? `⚠ ${formatInt(progress.errors)} errores` : 'Sin errores'}
+                  {progress.events_per_second > 0
+                    ? ` · ${progress.events_per_second.toFixed(1)} comandas/s`
+                    : ''}
                 </p>
               </div>
 
-              {progress.providers && progress.providers.length > 0 && (
-                <div className="space-y-1">
-                  <div className="flex flex-wrap gap-2">
-                    {progress.providers.map((p) => (
-                      <span
-                        key={p.provider}
-                        className={`rounded-full px-3 py-1 text-xs font-medium ${
-                          p.healthy ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {p.provider} · {formatInt(p.calls)} llamadas
-                        {p.errors > 0 ? ` · ${formatInt(p.errors)} err` : ''}
-                      </span>
-                    ))}
-                  </div>
-                  {progress.providers
-                    .filter((p) => p.last_error)
-                    .map((p) => (
-                      <p key={`err-${p.provider}`} className="text-xs text-red-700">
-                        <FaExclamationTriangle className="mr-1 inline" />
-                        {p.provider}: {p.last_error}
-                      </p>
-                    ))}
-                </div>
-              )}
-
-              {progress.failed_ranges && progress.failed_ranges.length > 0 && (
-                <p className="text-xs text-red-700">
-                  <FaExclamationTriangle className="mr-1 inline" />
-                  Rangos con error (se pueden re-escanear): {progress.failed_ranges.join(', ')}
-                </p>
+              {progress.errors_detail && progress.errors_detail.length > 0 && (
+                <ul className="max-h-32 space-y-1 overflow-auto rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                  {progress.errors_detail.map((d) => (
+                    <li key={d}>
+                      <FaExclamationTriangle className="mr-1 inline" />
+                      {d}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           )}
@@ -973,8 +791,8 @@ const BlockchainRecoveryWizard: React.FC = () => {
 
           {selectAllMissing && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Se restaurarán <strong>TODAS</strong> las comandas que faltan, no solo las marcadas. Usá
-              «Limpiar selección» para volver a la selección manual.
+              Se restaurarán <strong>TODAS</strong> las comandas que faltan, no solo las marcadas. Usá «Limpiar
+              selección» para volver a la selección manual.
             </div>
           )}
 
@@ -1068,7 +886,11 @@ const BlockchainRecoveryWizard: React.FC = () => {
                 <StatCard label="Procesadas" value={formatInt(restoreResult.processed)} tone="text-slate-800" />
                 <StatCard label="Creadas" value={formatInt(restoreResult.orders_created)} tone="text-emerald-700" />
                 <StatCard label="Reparadas" value={formatInt(restoreResult.orders_repaired)} tone="text-indigo-700" />
-                <StatCard label="Omitidas (ya existían)" value={formatInt(restoreResult.orders_skipped)} tone="text-slate-600" />
+                <StatCard
+                  label="Omitidas (ya existían)"
+                  value={formatInt(restoreResult.orders_skipped)}
+                  tone="text-slate-600"
+                />
                 <StatCard label="Ítems restaurados" value={formatInt(restoreResult.items_restored)} tone="text-slate-800" />
                 <StatCard label="No legibles" value={formatInt(restoreResult.unreadable)} tone="text-red-700" />
                 <StatCard label="Hash inválido" value={formatInt(restoreResult.hash_invalid)} tone="text-rose-700" />

@@ -7,7 +7,6 @@ import {
   importCatalogBackup,
   type CatalogRestoreResult,
 } from './api/backupAPI';
-import BlockchainBackupSection from './BlockchainBackupSection';
 import BlockchainRecoveryWizard from './recovery/BlockchainRecoveryWizard';
 
 const BackupManagement: React.FC = () => {
@@ -181,7 +180,6 @@ const BackupManagement: React.FC = () => {
       )}
 
       {/* Respaldo y recuperación de comandas notarizadas en blockchain */}
-      <BlockchainBackupSection />
       <BlockchainRecoveryWizard />
     </div>
   );
