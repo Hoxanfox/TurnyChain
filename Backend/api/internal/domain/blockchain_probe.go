@@ -16,6 +16,8 @@ type BlockchainProbeResult struct {
 
 	// Configured indica si hay API key configurada.
 	Configured bool `json:"configured"`
+	// APIURL es el endpoint que se está usando (sin la API key).
+	APIURL string `json:"api_url"`
 	// APIMessage es el resultado de la comprobación contra la API.
 	APIMessage string `json:"api_message"`
 

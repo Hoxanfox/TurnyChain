@@ -435,6 +435,9 @@ const BlockchainRecoveryWizard: React.FC = () => {
                   <strong>Contrato:</strong> <span className="font-mono">{probe.contract_address || '—'}</span> ·{' '}
                   <strong>Red:</strong> {probe.network} · <strong>Fuente:</strong> {probe.provider}
                 </p>
+                <p>
+                  <strong>Endpoint:</strong> <span className="font-mono text-xs">{probe.api_url || '—'}</span>
+                </p>
                 <p className="mt-1">🔎 {probe.api_message}</p>
                 {!probe.configured && (
                   <p className="mt-2 font-medium">
