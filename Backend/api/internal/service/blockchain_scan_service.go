@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -210,6 +212,9 @@ func (s *blockchainScanService) ListContractTransactions(limit int) (*domain.Con
 }
 
 // ListContractEvents muestra las comandas notarizadas del contrato, decodificadas.
+//
+// Fuente principal: las transacciones del contrato (la comanda está en los datos
+// de entrada de notarize). Respaldo: los eventos que emita el contrato.
 func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractEventsPage, error) {
 	if s.api == nil || !s.api.Configured() {
 		return nil, ErrArbiscanNotConfigured
@@ -222,14 +227,40 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 	}
 
 	started := s.now()
-	logs, err := s.api.FetchContractLogs(context.Background(), s.contractAddr, s.eventTopic(), 0, s.api.resolveToBlock(context.Background()), limit)
-	if err != nil {
-		return nil, err
+	ctx := context.Background()
+
+	records := make([]*domain.BlockchainInvoiceRecord, 0, limit)
+
+	// 1) Transacciones del contrato.
+	txs, err := s.api.GetContractTransactions(ctx, s.contractAddr, 1, limit)
+	if err == nil {
+		for _, tx := range txs {
+			if tx.Failed {
+				continue
+			}
+			records = append(records, s.txToRecord(tx))
+			if len(records) >= limit {
+				break
+			}
+		}
 	}
 
-	items := make([]domain.ContractInvoicePreview, 0, len(logs))
-	for _, lg := range logs {
-		items = append(items, s.preview(lg))
+	// 2) Respaldo: eventos del contrato.
+	if len(records) == 0 {
+		logs, logErr := s.api.FetchContractLogs(ctx, s.contractAddr, s.eventTopic(), 0, s.api.resolveToBlock(ctx), limit)
+		if logErr == nil {
+			for _, lg := range logs {
+				records = append(records, s.logToRecord(lg))
+				if len(records) >= limit {
+					break
+				}
+			}
+		}
+	}
+
+	items := make([]domain.ContractInvoicePreview, 0, len(records))
+	for _, rec := range records {
+		items = append(items, previewOf(rec))
 	}
 
 	return &domain.ContractEventsPage{
@@ -246,19 +277,21 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 // Bucle de carga
 // ---------------------------------------------------------------------------
 
-// runLoad recorre los eventos del contrato y los guarda en el cache.
+// runLoad carga las comandas del contrato al cache local.
+//
+// Fuente principal: las TRANSACCIONES hechas al contrato (la comanda vive en los
+// datos de entrada de notarize). Respaldo: los eventos del contrato, por si la
+// versión del contrato los emite.
 //
 // Es idempotente: el upsert por tx_hash hace que repetir la carga nunca duplique.
 func (s *blockchainScanService) runLoad(ctx context.Context) {
-	topic0 := s.eventTopic()
 	started := s.now()
-	to := s.api.resolveToBlock(ctx)
 
 	s.mu.Lock()
-	s.progress.Message = "Leyendo las comandas del contrato…"
+	s.progress.Message = "Leyendo las transacciones del contrato…"
 	s.mu.Unlock()
 
-	_, err := s.api.StreamContractLogs(ctx, s.contractAddr, topic0, 0, to, func(logs []ArbiscanLog) error {
+	_, txErr := s.api.StreamContractTransactions(ctx, s.contractAddr, func(txs []ArbiscanTx) error {
 		if s.pauseRequested() {
 			s.markPaused()
 			s.waitForResume(ctx)
@@ -267,9 +300,15 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 			}
 		}
 
-		records := make([]*domain.BlockchainInvoiceRecord, 0, len(logs))
-		for _, lg := range logs {
-			records = append(records, s.logToRecord(lg))
+		records := make([]*domain.BlockchainInvoiceRecord, 0, len(txs))
+		for _, tx := range txs {
+			if tx.Failed {
+				continue
+			}
+			records = append(records, s.txToRecord(tx))
+		}
+		if len(records) == 0 {
+			return nil
 		}
 
 		saved, saveErr := s.backup.SaveInvoices(records)
@@ -278,7 +317,7 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 		}
 
 		s.mu.Lock()
-		s.progress.ProcessedEvents += len(logs)
+		s.progress.ProcessedEvents += len(records)
 		s.progress.SavedInvoices += saved
 		s.progress.Requests = s.api.Requests()
 		s.progress.UpdatedAt = s.now().UTC()
@@ -289,15 +328,58 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 		return nil
 	})
 
+	// Respaldo: si con las transacciones no salió ninguna comanda, se leen los
+	// eventos del contrato.
+	if s.progress.ProcessedEvents == 0 {
+		s.mu.Lock()
+		s.progress.Message = "Buscando eventos del contrato…"
+		s.mu.Unlock()
+
+		to := s.api.resolveToBlock(ctx)
+		_, logErr := s.api.StreamContractLogs(ctx, s.contractAddr, s.eventTopic(), 0, to, func(logs []ArbiscanLog) error {
+			if s.pauseRequested() {
+				s.markPaused()
+				s.waitForResume(ctx)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
+
+			records := make([]*domain.BlockchainInvoiceRecord, 0, len(logs))
+			for _, lg := range logs {
+				records = append(records, s.logToRecord(lg))
+			}
+
+			saved, saveErr := s.backup.SaveInvoices(records)
+			if saveErr != nil {
+				s.recordError("guardando comandas: " + saveErr.Error())
+			}
+
+			s.mu.Lock()
+			s.progress.ProcessedEvents += len(logs)
+			s.progress.SavedInvoices += saved
+			s.progress.Requests = s.api.Requests()
+			s.progress.UpdatedAt = s.now().UTC()
+			s.updateDerivedLocked()
+			s.mu.Unlock()
+
+			s.broadcastProgress(false)
+			return nil
+		})
+		if logErr != nil && txErr != nil {
+			s.recordError("eventos: " + logErr.Error())
+		}
+	}
+
 	s.mu.Lock()
 	s.progress.Requests = s.api.Requests()
 	s.progress.TotalEvents = s.progress.ProcessedEvents
 	s.progress.UpdatedAt = s.now().UTC()
-	if err != nil {
+	if txErr != nil && s.progress.ProcessedEvents == 0 {
 		s.progress.Errors++
-		s.progress.ErrorsDetail = appendBounded(s.progress.ErrorsDetail, err.Error(), scanMaxErrorDetail)
+		s.progress.ErrorsDetail = appendBounded(s.progress.ErrorsDetail, txErr.Error(), scanMaxErrorDetail)
 		s.mu.Unlock()
-		s.finishLoad("Carga interrumpida: "+err.Error(), domain.ScanProgressError)
+		s.finishLoad("Carga interrumpida: "+txErr.Error(), domain.ScanProgressError)
 		return
 	}
 	s.mu.Unlock()
@@ -437,16 +519,39 @@ func (s *blockchainScanService) eventTopic() string {
 	return s.decoder.EventTopic()
 }
 
-// logToRecord convierte un evento de Arbiscan en un registro del cache local.
+// logToRecord convierte un evento de la cadena en un registro del cache local.
 func (s *blockchainScanService) logToRecord(lg ArbiscanLog) *domain.BlockchainInvoiceRecord {
 	var entry domain.NotarizedBlockchainLog
 	if s.decoder != nil {
 		entry = s.decoder.decode(lg.toTypesLog())
 	}
+	return s.entryToRecord(entry, lg.blockNumberValue(), firstNonEmpty(entry.TxHash, lg.TransactionHash))
+}
 
+// txToRecord convierte una transacción del contrato en un registro del cache.
+//
+// Es el camino principal cuando el contrato no emite eventos: la comanda está en
+// los datos de entrada de la llamada notarize(orderId, encryptedData).
+func (s *blockchainScanService) txToRecord(tx ArbiscanTx) *domain.BlockchainInvoiceRecord {
+	blockNumber := uint64(0)
+	if n, err := strconv.ParseUint(strings.TrimPrefix(tx.BlockNumber, "0x"), 16, 64); err == nil {
+		blockNumber = n
+	} else if n, err := strconv.ParseUint(tx.BlockNumber, 10, 64); err == nil {
+		blockNumber = n
+	}
+
+	var entry domain.NotarizedBlockchainLog
+	if s.decoder != nil {
+		entry = s.decoder.decodeNotarizeCalldata(tx.Hash, blockNumber, tx.Input)
+	}
+	return s.entryToRecord(entry, blockNumber, firstNonEmpty(entry.TxHash, tx.Hash))
+}
+
+// entryToRecord adapta una comanda ya decodificada al formato del cache local.
+func (s *blockchainScanService) entryToRecord(entry domain.NotarizedBlockchainLog, blockNumber uint64, txHash string) *domain.BlockchainInvoiceRecord {
 	rec := &domain.BlockchainInvoiceRecord{
-		TxHash:       firstNonEmpty(entry.TxHash, lg.TransactionHash),
-		BlockNumber:  lg.blockNumberValue(),
+		TxHash:       txHash,
+		BlockNumber:  blockNumber,
 		Source:       domain.InvoiceSourceScan,
 		DiscoveredAt: s.now().UTC(),
 		HashVerified: entry.HashVerified,
@@ -476,10 +581,8 @@ func (s *blockchainScanService) logToRecord(lg ArbiscanLog) *domain.BlockchainIn
 	return rec
 }
 
-// preview arma la vista previa de un evento del contrato.
-func (s *blockchainScanService) preview(lg ArbiscanLog) domain.ContractInvoicePreview {
-	rec := s.logToRecord(lg)
-
+// previewOf arma la vista previa de una comanda ya decodificada.
+func previewOf(rec *domain.BlockchainInvoiceRecord) domain.ContractInvoicePreview {
 	item := domain.ContractInvoicePreview{
 		TxHash:       rec.TxHash,
 		BlockNumber:  rec.BlockNumber,
