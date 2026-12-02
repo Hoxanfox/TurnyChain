@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -235,7 +233,7 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 	txs, err := s.api.GetContractTransactions(ctx, s.contractAddr, 1, limit)
 	if err == nil {
 		for _, tx := range txs {
-			if tx.Failed {
+			if tx.Failed() {
 				continue
 			}
 			records = append(records, s.txToRecord(tx))
@@ -302,7 +300,7 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 
 		records := make([]*domain.BlockchainInvoiceRecord, 0, len(txs))
 		for _, tx := range txs {
-			if tx.Failed {
+			if tx.Failed() {
 				continue
 			}
 			records = append(records, s.txToRecord(tx))
@@ -533,12 +531,7 @@ func (s *blockchainScanService) logToRecord(lg ArbiscanLog) *domain.BlockchainIn
 // Es el camino principal cuando el contrato no emite eventos: la comanda está en
 // los datos de entrada de la llamada notarize(orderId, encryptedData).
 func (s *blockchainScanService) txToRecord(tx ArbiscanTx) *domain.BlockchainInvoiceRecord {
-	blockNumber := uint64(0)
-	if n, err := strconv.ParseUint(strings.TrimPrefix(tx.BlockNumber, "0x"), 16, 64); err == nil {
-		blockNumber = n
-	} else if n, err := strconv.ParseUint(tx.BlockNumber, 10, 64); err == nil {
-		blockNumber = n
-	}
+	blockNumber := tx.blockNumberValue()
 
 	var entry domain.NotarizedBlockchainLog
 	if s.decoder != nil {

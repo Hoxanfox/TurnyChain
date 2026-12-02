@@ -547,21 +547,31 @@ type ArbiscanTx struct {
 
 // ContractTransaction la convierte al modelo de dominio.
 func (t ArbiscanTx) ContractTransaction() domain.ContractTransaction {
-	tx := domain.ContractTransaction{
-		TxHash: t.Hash,
-		From:   t.From,
-		To:     t.To,
-		Failed: t.IsError == "1" || t.TxReceiptStatus == "0",
+	return domain.ContractTransaction{
+		TxHash:      t.Hash,
+		BlockNumber: t.blockNumberValue(),
+		From:        t.From,
+		To:          t.To,
+		Timestamp:   parseArbiscanTime(t.TimeStamp),
+		Failed:      t.Failed(),
 	}
+}
+
+// Failed indica si la transacción se revirtió: en ese caso no llegó a emitir la
+// comanda y no hay nada que leer de ella.
+func (t ArbiscanTx) Failed() bool {
+	return t.IsError == "1" || t.TxReceiptStatus == "0"
+}
+
+// blockNumberValue convierte el número de bloque (hex o decimal) a uint64.
+func (t ArbiscanTx) blockNumberValue() uint64 {
 	if n, err := strconv.ParseUint(strings.TrimPrefix(t.BlockNumber, "0x"), 16, 64); err == nil {
-		tx.BlockNumber = n
-	} else if n, err := strconv.ParseUint(t.BlockNumber, 10, 64); err == nil {
-		tx.BlockNumber = n
+		return n
 	}
-	if ts := parseArbiscanTime(t.TimeStamp); ts != nil {
-		tx.Timestamp = ts
+	if n, err := strconv.ParseUint(t.BlockNumber, 10, 64); err == nil {
+		return n
 	}
-	return tx
+	return 0
 }
 
 // GetContractTransactions devuelve una página de las transacciones del contrato.
