@@ -101,6 +101,9 @@ export interface ScanProgress {
   blocks_per_second: number;
   eta_seconds: number;
   eta_pretty: string;
+  /** Avance cuando se leen transacciones del contrato (no hay bloques). */
+  total_tx?: number;
+  processed_tx?: number;
   started_at?: string;
   updated_at: string;
   providers?: ProviderStat[];
@@ -110,8 +113,15 @@ export interface ScanProgress {
 
 export interface ScanRequest {
   mode?: 'all' | 'range';
-  /** Fuente de lectura: 'auto' (explorador si hay, si no RPC), 'explorer' o 'rpc'. */
-  source?: 'auto' | 'explorer' | 'rpc';
+  /**
+   * Fuente de lectura:
+   * - 'auto' (por defecto): transacciones del contrato si se pueden leer, si no
+   *   explorador, y como último recurso ventanas de bloques por RPC.
+   * - 'transactions': lista las transacciones hechas al contrato (camino directo).
+   * - 'explorer': eventos vía API de explorador.
+   * - 'rpc': ventanas de bloques sobre el nodo RPC.
+   */
+  source?: 'auto' | 'transactions' | 'explorer' | 'rpc';
   from_block?: number;
   to_block?: number;
   window?: number;
@@ -228,6 +238,26 @@ export interface ImportResponse {
   result: BackupImportResult;
 }
 
+/** Transacción enviada al contrato inteligente (una por notarización). */
+export interface ContractTransaction {
+  tx_hash: string;
+  block_number: number;
+  from: string;
+  to: string;
+  timestamp?: string;
+  failed?: boolean;
+}
+
+/** Vista previa de las transacciones del contrato. */
+export interface ContractTransactionPage {
+  contract: string;
+  source: string;
+  items: ContractTransaction[];
+  total: number;
+  truncated: boolean;
+  seconds: number;
+}
+
 // ---------------------------------------------------------------------------
 // Llamadas
 // ---------------------------------------------------------------------------
@@ -321,6 +351,15 @@ export const importBackupFile = async (token: string, file: File): Promise<Impor
 export const verifyBackup = async (token: string): Promise<BackupVerifyResult> => {
   const response = await axios.post(withBaseURL(`${API_URL}/verify`), {}, authConfig(token));
   return response.data as BackupVerifyResult;
+};
+
+/** Lista las transacciones hechas al contrato (una por notarización). */
+export const getContractTransactions = async (token: string, limit = 50): Promise<ContractTransactionPage> => {
+  const response = await axios.get(withBaseURL(`${API_URL}/contract/transactions`), {
+    ...authConfig(token),
+    params: { limit },
+  });
+  return response.data as ContractTransactionPage;
 };
 
 // errMessage extrae un mensaje legible de un error de axios/fetch.

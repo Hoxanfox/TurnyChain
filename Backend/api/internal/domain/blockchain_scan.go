@@ -56,6 +56,11 @@ type BlockchainScanProgress struct {
 	Errors        int `json:"errors"`
 	RPCCalls      int `json:"rpc_calls"`
 
+	// TotalTx / ProcessedTx describen el avance cuando se leen las transacciones
+	// del contrato (no hay bloques que recorrer).
+	TotalTx     int `json:"total_tx,omitempty"`
+	ProcessedTx int `json:"processed_tx,omitempty"`
+
 	WindowsTotal int `json:"windows_total"`
 	WindowsDone  int `json:"windows_done"`
 	Step         int `json:"step"`
@@ -86,6 +91,20 @@ const (
 const (
 	ScanModeAll   = "all"
 	ScanModeRange = "range"
+)
+
+// Fuentes válidas de BlockchainScanRequest.Source.
+const (
+	// ScanSourceAuto usa la mejor fuente disponible (transacciones del contrato
+	// si se pueden leer, luego explorador, luego ventanas de bloques por RPC).
+	ScanSourceAuto = "auto"
+	// ScanSourceTransactions lista las transacciones hechas al contrato: es el
+	// camino directo y no depende de barrer bloques.
+	ScanSourceTransactions = "transactions"
+	// ScanSourceExplorer lee los eventos vía API de explorador.
+	ScanSourceExplorer = "explorer"
+	// ScanSourceRPC recorre ventanas de bloques sobre el nodo RPC.
+	ScanSourceRPC = "rpc"
 )
 
 // ScanProgressEventType es el tipo de mensaje WebSocket del progreso del barrido.

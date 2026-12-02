@@ -354,6 +354,27 @@ func (h *BlockchainBackupHandler) VerifyInvoices(c *fiber.Ctx) error {
 	return c.JSON(result)
 }
 
+// ListContractTransactions muestra las transacciones hechas al contrato
+// inteligente: cada notarización de comanda es una de esas transacciones.
+func (h *BlockchainBackupHandler) ListContractTransactions(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can read blockchain backups"})
+	}
+
+	limit := probeQueryInt(c, "limit")
+	if limit <= 0 {
+		limit = 50
+	}
+
+	page, err := h.scanService.ListContractTransactions(limit)
+	if err != nil {
+		log.Printf("[blockchain-backup] transacciones del contrato fallidas: %v", err)
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return c.JSON(page)
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
