@@ -10,7 +10,7 @@ import (
 )
 
 // BlockchainProbeService comprueba que se pueda leer lo que hay en la dirección
-// del contrato inteligente usando la API de Arbiscan.
+// del contrato inteligente usando la API de Etherscan/Arbiscan.
 type BlockchainProbeService interface {
 	Probe(ctx context.Context) (*domain.BlockchainProbeResult, error)
 }
@@ -33,22 +33,31 @@ func NewBlockchainProbeService(api *ArbiscanAPI, contractAddr string) Blockchain
 	}
 }
 
-// Probe comprueba la API y cuenta lo que hay en la dirección del contrato.
+// Probe comprueba la API y muestrea lo que hay en la dirección del contrato.
 func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainProbeResult, error) {
 	started := s.now()
 
+	chainID := 0
+	provider := "Etherscan"
+	pageSize := arbiscanMaxPageSize
+	if s.api != nil {
+		chainID = s.api.cfg.ChainID
+		provider = s.api.Label()
+		pageSize = s.api.PageSize()
+	}
+
 	result := &domain.BlockchainProbeResult{
-		Network:         "Arbitrum",
-		Provider:        "Arbiscan",
+		Network:         networkNameForChain(chainID),
+		Provider:        provider,
 		ContractAddress: s.contractAddr,
-		ChainID:         42161,
-		PageSize:        s.api.PageSize(),
+		ChainID:         int64(chainID),
+		PageSize:        pageSize,
 		ProbedAt:        started.UTC(),
 	}
 
 	if s.api == nil || !s.api.Configured() {
 		result.Configured = false
-		result.APIMessage = "Falta ARBISCAN_API_KEY en el entorno del backend."
+		result.APIMessage = "Falta ARBISCAN_API_KEY (o ETHERSCAN_API_KEY) en el entorno del backend."
 		result.Notes = append(result.Notes,
 			"Definí ARBISCAN_API_KEY en el .env del backend y reiniciá: con la API key y la dirección del contrato alcanza para recuperar las comandas.")
 		result.ProbeSeconds = s.now().Sub(started).Seconds()
@@ -57,72 +66,75 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 	result.Configured = true
 	result.RateLimitPerSec = s.api.cfg.RateLimitPerSecond
 
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-
 	// 1) Comprobar que la API responda y que el contrato tenga transacciones.
 	txs, err := s.api.GetContractTransactions(ctx, s.contractAddr, 1, 5)
 	if err != nil {
-		result.APIMessage = "Arbiscan no respondió: " + err.Error()
+		result.APIMessage = "La API no respondió: " + err.Error()
 		result.Notes = append(result.Notes,
-			"Revisá ARBISCAN_API_KEY y que ARBISCAN_API_URL apunte al endpoint correcto.")
+			"Revisá ARBISCAN_API_KEY y que ARBISCAN_API_URL apunte al endpoint correcto (por defecto https://api.etherscan.io/v2/api).")
 		result.ProbeSeconds = s.now().Sub(started).Seconds()
 		return result, nil
 	}
-	result.APIMessage = fmt.Sprintf("Arbiscan responde; el contrato tiene transacciones (se vieron %d en la primera página)", len(txs))
+	result.TotalTx = len(txs)
 
-	// 2) Contar las notarizaciones (eventos InvoiceSecured) del contrato.
+	// 2) Muestrear las comandas notarizadas del contrato (evento InvoiceSecured).
 	topic0 := ""
 	if s.decoder != nil {
 		topic0 = s.decoder.EventTopic()
 	}
-	total, err := s.api.CountContractLogs(ctx, s.contractAddr, topic0)
-	if err == nil {
-		result.TotalEvents = total
+	sample, truncated, sErr := s.api.SampleContractLogs(ctx, s.contractAddr, topic0, 100)
+	if sErr != nil {
+		result.APIMessage = "La API respondió, pero no se pudieron leer los eventos del contrato: " + sErr.Error()
+		result.ProbeSeconds = s.now().Sub(started).Seconds()
+		return result, nil
 	}
 
-	// 3) Estimar el costo de la carga completa.
-	pageSize := s.api.PageSize()
-	if pageSize <= 0 {
-		pageSize = arbiscanMaxPageSize
-	}
-	if result.TotalEvents > 0 {
-		result.EstimatedCalls = result.TotalEvents/pageSize + 1
-	} else {
-		result.EstimatedCalls = 1
-	}
+	result.SampleEvents = len(sample)
+	result.SampleTruncated = truncated
 
-	// El plan son 3 peticiones por segundo: la carga se auto-limita.
-	rate := float64(s.api.cfg.RateLimitPerSecond)
-	if rate <= 0 {
-		rate = 3
+	switch {
+	case len(sample) == 0:
+		result.APIMessage = "La API responde, pero no se encontraron notarizaciones en el contrato."
+		result.Notes = append(result.Notes,
+			"Verificá que CONTRACT_ADDRESS sea el contrato correcto y que ARBISCAN_API_URL apunte a la red correcta (CHAIN_ID).")
+	case truncated:
+		result.APIMessage = fmt.Sprintf("La API responde; hay más de %d notarizaciones en el contrato (se muestran las primeras).", len(sample))
+	default:
+		result.APIMessage = fmt.Sprintf("La API responde; se encontraron %d notarización(es) en el contrato.", len(sample))
 	}
-	result.ETASeconds = int(float64(result.EstimatedCalls)/rate) + 2
-	result.ETAPretty = humanizeDuration(result.ETASeconds)
 
 	result.Notes = append(result.Notes,
-		fmt.Sprintf("La API se usa a %d petición(es) por segundo (límite del plan): la carga se auto-limita y reintenta sola si Arbiscan pide bajar la velocidad.", s.api.cfg.RateLimitPerSecond),
+		fmt.Sprintf("La API se usa a %d petición(es) por segundo (límite del plan): la carga se auto-limita y reintenta sola si pide bajar la velocidad.", s.api.cfg.RateLimitPerSecond),
 		"Todo se lee directamente de la dirección del contrato: no se recorre la cadena de bloques.",
+		"El total exacto de comandas se ve en el paso 2 (Cargar), que recorre todas las ventanas del contrato.",
 	)
-	if result.TotalEvents == 0 {
-		result.Notes = append(result.Notes,
-			"No se encontraron eventos InvoiceSecured en el contrato. Verificá que CONTRACT_ADDRESS sea el correcto.")
-	}
 
 	result.ProbeSeconds = s.now().Sub(started).Seconds()
 	return result, nil
 }
 
-// CountContractEvents devuelve la cantidad de notarizaciones del contrato.
-func CountContractEvents(ctx context.Context, api *ArbiscanAPI, contractAddr string, decoder *invoiceLogDecoder) (int, error) {
-	if api == nil || !api.Configured() {
-		return 0, fmt.Errorf("falta ARBISCAN_API_KEY")
+// networkNameForChain traduce el Chain ID a un nombre legible.
+func networkNameForChain(chainID int) string {
+	switch chainID {
+	case 42161:
+		return "Arbitrum One"
+	case 421614:
+		return "Arbitrum Sepolia"
+	case 42170:
+		return "Arbitrum Nova"
+	case 1:
+		return "Ethereum Mainnet"
+	case 11155111:
+		return "Ethereum Sepolia"
+	case 137:
+		return "Polygon PoS"
+	case 31337:
+		return "Anvil / Hardhat (local)"
+	default:
+		return fmt.Sprintf("chain-%d", chainID)
 	}
-	topic0 := ""
-	if decoder != nil {
-		topic0 = decoder.EventTopic()
-	}
-	return api.CountContractLogs(ctx, contractAddr, topic0)
 }
 
 // humanizeDuration da una duración legible ("1 h 35 min").

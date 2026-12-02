@@ -445,10 +445,14 @@ const BlockchainRecoveryWizard: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="Notarizaciones en el contrato" value={formatInt(probe.total_events)} tone="text-indigo-700" />
-                <StatCard label="Transacciones" value={formatInt(probe.total_tx)} tone="text-slate-800" />
-                <StatCard label="Llamadas necesarias" value={formatInt(probe.estimated_calls)} tone="text-slate-800" />
-                <StatCard label="Tiempo estimado" value={probe.eta_pretty} tone="text-amber-700" />
+                <StatCard
+                  label="Notarizaciones encontradas"
+                  value={probe.sample_truncated ? `${formatInt(probe.sample_events)}+` : formatInt(probe.sample_events)}
+                  tone="text-indigo-700"
+                />
+                <StatCard label="Transacciones al contrato" value={formatInt(probe.total_tx)} tone="text-slate-800" />
+                <StatCard label="Resultados por llamada" value={formatInt(probe.page_size)} tone="text-slate-800" />
+                <StatCard label="Comprobación" value={`${probe.probe_seconds.toFixed(2)} s`} tone="text-amber-700" />
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
@@ -691,19 +695,28 @@ const BlockchainRecoveryWizard: React.FC = () => {
               </div>
 
               <div className="h-3 w-full overflow-hidden rounded-full bg-slate-200">
-                <div
-                  className="h-full rounded-full bg-teal-500 transition-all"
-                  style={{ width: `${Math.min(100, Math.max(0, progress.percent))}%` }}
-                />
+                {progress.total_events > 0 ? (
+                  <div
+                    className="h-full rounded-full bg-teal-500 transition-all"
+                    style={{ width: `${Math.min(100, Math.max(0, progress.percent))}%` }}
+                  />
+                ) : (
+                  <div
+                    className={`h-full w-full rounded-full bg-gradient-to-r from-teal-300 via-teal-500 to-teal-300 ${
+                      loadRunning ? 'animate-pulse' : 'opacity-70'
+                    }`}
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-sm text-slate-700 lg:grid-cols-4">
                 <p>
-                  <strong>{progress.percent.toFixed(1)}%</strong> · {formatInt(progress.processed_events)}
-                  {progress.total_events > 0 ? ` / ${formatInt(progress.total_events)}` : ''} comandas leídas
+                  🧾 <strong className="text-lg">{formatInt(progress.processed_events)}</strong> comandas leídas
+                  {progress.total_events > 0 ? ` / ${formatInt(progress.total_events)}` : ''}
                 </p>
                 <p>
-                  📦 <strong>{formatInt(progress.saved_invoices)}</strong> guardadas · página {formatInt(progress.page)}
+                  📦 <strong>{formatInt(progress.saved_invoices)}</strong> guardadas ·{' '}
+                  {formatInt(progress.skipped_existing)} ya estaban
                 </p>
                 <p>
                   ⚡ {formatInt(progress.requests)} llamadas · ⏱ ETA {progress.eta_pretty}
