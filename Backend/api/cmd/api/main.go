@@ -160,30 +160,16 @@ func main() {
 	blockchainInvoiceRepo := repository.NewBlockchainInvoiceRepository(db)
 	blockchainBackupService := service.NewBlockchainBackupService(blockchainInvoiceRepo)
 
-	// API de explorador (Arbiscan/Blockscout): permite leer TODOS los eventos del
-	// contrato sin depender del límite de bloques del nodo RPC.
-	blockchainExplorer, explorerErr := service.NewExplorerLogSource(service.LoadExplorerConfigFromEnv(), os.Getenv("CONTRACT_ADDRESS"))
-	if explorerErr != nil || blockchainExplorer == nil {
-		log.Printf("⚠️ API de explorador no disponible (%v). Solo se usará el nodo RPC.", explorerErr)
-		blockchainExplorer = nil
+	// API de Arbiscan: fuente ÚNICA para leer lo que hay en la dirección del
+	// contrato inteligente. Con ARBISCAN_API_KEY y CONTRACT_ADDRESS alcanza:
+	// no se recorre la cadena de bloques.
+	arbiscanAPI := service.NewArbiscanAPI(service.LoadArbiscanConfigFromEnv())
+	if !arbiscanAPI.Configured() {
+		log.Printf("⚠️ Falta ARBISCAN_API_KEY en el entorno: no se podrán cargar comandas desde la blockchain.")
 	}
 
-	// Lector de TRANSACCIONES del contrato: cada notarización es una transacción
-	// hacia CONTRACT_ADDRESS. Listarlas es directo (alchemy_getAssetTransfers o
-	// txlist del explorador) y no exige barrer bloques.
-	blockchainContractTx, txErr := service.NewContractTransactionReader(
-		os.Getenv("BLOCKCHAIN_RPC_URL"),
-		service.LoadExplorerConfigFromEnv(),
-		os.Getenv("CONTRACT_ADDRESS"),
-		blockchainService,
-	)
-	if txErr != nil || blockchainContractTx == nil {
-		log.Printf("⚠️ Lector de transacciones del contrato no disponible (%v).", txErr)
-		blockchainContractTx = nil
-	}
-
-	blockchainProbeService := service.NewBlockchainProbeService(blockchainService, blockchainExplorer, service.LoadProbeConfigFromEnv())
-	blockchainScanService := service.NewBlockchainScanService(blockchainService, blockchainExplorer, blockchainContractTx, blockchainBackupService, blockchainProbeService, wsHub)
+	blockchainProbeService := service.NewBlockchainProbeService(arbiscanAPI, os.Getenv("CONTRACT_ADDRESS"))
+	blockchainScanService := service.NewBlockchainScanService(arbiscanAPI, os.Getenv("CONTRACT_ADDRESS"), blockchainBackupService, wsHub)
 	blockchainRestoreService := service.NewBlockchainRestoreService(db, blockchainInvoiceRepo)
 	blockchainBackupHandler := handler.NewBlockchainBackupHandler(blockchainProbeService, blockchainBackupService, blockchainScanService, blockchainRestoreService)
 	cashRegisterHandler := handler.NewCashRegisterHandler(cashRegisterService)
@@ -291,8 +277,9 @@ func main() {
 	app.Post("/api/blockchain/backup/import", middleware.Protected(sessionRepo), blockchainBackupHandler.ImportInvoices)
 	app.Post("/api/blockchain/backup/verify", middleware.Protected(sessionRepo), blockchainBackupHandler.VerifyInvoices)
 
-	// Fase 7: transacciones del contrato (una por notarización).
+	// Fase 7: lo que hay en la dirección del contrato (transacciones y comandas).
 	app.Get("/api/blockchain/backup/contract/transactions", middleware.Protected(sessionRepo), blockchainBackupHandler.ListContractTransactions)
+	app.Get("/api/blockchain/backup/contract/events", middleware.Protected(sessionRepo), blockchainBackupHandler.ListContractEvents)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {

@@ -48,35 +48,21 @@ func NewBlockchainBackupHandler(
 // Fase 0: reconocimiento
 // ---------------------------------------------------------------------------
 
-// Probe devuelve el informe de reconocimiento: límites reales del nodo RPC,
-// ventana de actividad del contrato y plan estimado de barrido.
-//
-// Acepta por query (todas opcionales):
-//   - sample_depth: niveles de refinamiento del muestreo (más = más preciso).
-//   - parallelism:  consultas simultáneas al RPC.
-//   - window:       bloques por ventana de muestreo (0 = límite medido).
-//
-// Responde a GET y POST para poder probarlo también desde el navegador.
+// Probe devuelve el informe de reconocimiento: conexión con Arbiscan y qué hay
+// en la dirección del contrato.
 func (h *BlockchainBackupHandler) Probe(c *fiber.Ctx) error {
 	if !requireAdmin(c) {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can probe blockchain backups"})
 	}
 
-	opts := service.ProbeOptions{
-		SampleDepth: probeQueryInt(c, "sample_depth"),
-		Parallelism: probeQueryInt(c, "parallelism"),
-		Window:      probeQueryInt(c, "window"),
-	}
-
-	result, err := h.probeService.Probe(context.Background(), opts)
+	result, err := h.probeService.Probe(context.Background())
 	if err != nil {
 		log.Printf("[blockchain-probe] reconocimiento fallido: %v", err)
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	log.Printf("[blockchain-probe] ok network=%s provider=%s blocks=%d calls=%d regions=%d eta=%ds",
-		result.Network, result.Provider, result.LatestBlock, result.RPCCallsUsed,
-		len(result.Regions), result.ScanPlan.ETASeconds)
+	log.Printf("[blockchain-probe] ok provider=%s eventos=%d llamadas=%d eta=%ds",
+		result.Provider, result.TotalEvents, result.EstimatedCalls, result.ETASeconds)
 
 	return c.JSON(result)
 }
@@ -223,12 +209,12 @@ func (h *BlockchainBackupHandler) ScanProgress(c *fiber.Ctx) error {
 	return c.JSON(h.scanService.Progress())
 }
 
-// scanErrorResponse traduce los errores de dominio del escaneo a HTTP.
+// scanErrorResponse traduce los errores de dominio de la carga a HTTP.
 func scanErrorResponse(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, service.ErrScanAlreadyRunning), errors.Is(err, service.ErrScanNotRunning):
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
-	case errors.Is(err, service.ErrNoScanSources):
+	case errors.Is(err, service.ErrArbiscanNotConfigured):
 		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": err.Error()})
 	default:
 		log.Printf("[blockchain-scan] error de API: %v", err)
@@ -369,6 +355,27 @@ func (h *BlockchainBackupHandler) ListContractTransactions(c *fiber.Ctx) error {
 	page, err := h.scanService.ListContractTransactions(limit)
 	if err != nil {
 		log.Printf("[blockchain-backup] transacciones del contrato fallidas: %v", err)
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return c.JSON(page)
+}
+
+// ListContractEvents muestra las comandas notarizadas del contrato, ya
+// decodificadas: es el "qué hay en esta dirección" antes de restaurar.
+func (h *BlockchainBackupHandler) ListContractEvents(c *fiber.Ctx) error {
+	if !requireAdmin(c) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Only admin can read blockchain backups"})
+	}
+
+	limit := probeQueryInt(c, "limit")
+	if limit <= 0 {
+		limit = 50
+	}
+
+	page, err := h.scanService.ListContractEvents(limit)
+	if err != nil {
+		log.Printf("[blockchain-backup] eventos del contrato fallidos: %v", err)
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
 	}
 
