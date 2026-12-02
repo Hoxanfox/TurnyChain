@@ -54,6 +54,9 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 		PageSize:        pageSize,
 		ProbedAt:        started.UTC(),
 	}
+	if s.api != nil {
+		result.APIURL = s.api.PublicEndpoint()
+	}
 
 	if s.api == nil || !s.api.Configured() {
 		result.Configured = false

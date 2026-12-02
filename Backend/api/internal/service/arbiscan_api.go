@@ -94,6 +94,9 @@ func LoadArbiscanConfigFromEnv() ArbiscanConfig {
 const (
 	// defaultArbiscanBaseURL es el endpoint unificado de Etherscan V2: una sola
 	// URL para todas las cadenas, eligiéndolas con el parámetro chainid.
+	//
+	// Arbitrum One = chainid 42161 → https://api.etherscan.io/v2/api?chainid=42161
+	// (ver la lista de cadenas soportadas de Etherscan).
 	defaultArbiscanBaseURL = "https://api.etherscan.io/v2/api"
 	// arbiscanMaxPageSize es el máximo de resultados por página de la API.
 	arbiscanMaxPageSize = 1000
@@ -109,12 +112,13 @@ func (a *ArbiscanAPI) Configured() bool {
 	return a != nil && a.cfg.APIKey != ""
 }
 
-// Label devuelve el nombre del proveedor (seguro para la UI).
+// Label devuelve el nombre del proveedor (seguro para la UI): la API unificada
+// de Etherscan V2 y la red configurada.
 func (a *ArbiscanAPI) Label() string {
 	if a == nil {
-		return "Arbiscan"
+		return "Etherscan V2"
 	}
-	return a.cfg.Label
+	return fmt.Sprintf("Etherscan V2 · %s", networkNameForChain(a.cfg.ChainID))
 }
 
 // PageSize devuelve la cantidad de resultados por página.
@@ -222,21 +226,43 @@ func isRateLimitMessage(msg string) bool {
 		strings.Contains(m, "max rate")
 }
 
+// endpointWith arma la URL final de una petición, resolviendo dos detalles del
+// formato de la API unificada de Etherscan V2:
+//
+//   - el base puede venir con query string (p. ej. .../v2/api?chainid=42161),
+//     en cuyo caso hay que concatenar con "&" y no con "?";
+//   - si el base ya trae chainid, no se duplica el parámetro.
+func (a *ArbiscanAPI) endpointWith(params url.Values) string {
+	base := a.cfg.BaseURL
+
+	if a.cfg.ChainID > 0 && !strings.Contains(strings.ToLower(base), "chainid=") {
+		params.Set("chainid", strconv.Itoa(a.cfg.ChainID))
+	}
+
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + params.Encode()
+}
+
+// PublicEndpoint devuelve la URL base (sin la API key) para diagnóstico.
+func (a *ArbiscanAPI) PublicEndpoint() string {
+	if a == nil {
+		return ""
+	}
+	return a.cfg.BaseURL
+}
+
 // get hace una petición a la API, respetando el límite de peticiones por
 // segundo y reintentando solo cuando la API lo pide.
-//
-// Todas las llamadas llevan chainid: Etherscan V2 usa una sola URL para todas
-// las cadenas y la red se elige con ese parámetro.
 func (a *ArbiscanAPI) get(ctx context.Context, params url.Values, out interface{}) error {
 	if !a.Configured() {
 		return errors.New("falta ARBISCAN_API_KEY (o ETHERSCAN_API_KEY) en el entorno")
 	}
 
 	params.Set("apikey", a.cfg.APIKey)
-	if a.cfg.ChainID > 0 {
-		params.Set("chainid", strconv.Itoa(a.cfg.ChainID))
-	}
-	endpoint := a.cfg.BaseURL + "?" + params.Encode()
+	endpoint := a.endpointWith(params)
 
 	var lastErr error
 	for attempt := 0; attempt < arbiscanMaxAttempts; attempt++ {

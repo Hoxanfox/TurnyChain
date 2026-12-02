@@ -22,6 +22,8 @@ export interface ProbeResult {
   chain_id: number;
   /** ¿Hay API key configurada? */
   configured: boolean;
+  /** Endpoint que se está usando (sin la API key). */
+  api_url: string;
   /** Resultado de la comprobación contra la API. */
   api_message: string;
   rate_limit_per_sec: number;
