@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -301,17 +302,20 @@ func (a *ArbiscanAPI) get(ctx context.Context, params url.Values, out interface{
 			return fmt.Errorf("respuesta de Arbiscan no es JSON válido")
 		}
 
-		// Rate limit reportado dentro del cuerpo.
-		if isRateLimitMessage(envelope.Message) || isRateLimitMessage(string(envelope.Result)) {
-			lastErr = errRateLimit
-			if !sleepBackoff(ctx, attempt) {
-				return lastErr
+		// Las respuestas estilo "proxy" (p. ej. eth_blockNumber) NO traen el sobre
+		// status/message: devuelven {"jsonrpc":"2.0","result":"0x..."}. Si no hay
+		// status, el resultado se toma tal cual.
+		if envelope.Status != "" && envelope.Status != "1" {
+			// Rate limit reportado dentro del cuerpo.
+			if isRateLimitMessage(envelope.Message) || isRateLimitMessage(string(envelope.Result)) {
+				lastErr = errRateLimit
+				if !sleepBackoff(ctx, attempt) {
+					return lastErr
+				}
+				continue
 			}
-			continue
-		}
 
-		// "No records found" no es un error: simplemente no hay datos.
-		if envelope.Status != "1" {
+			// "No records found" no es un error: simplemente no hay datos.
 			if isNoRecords(envelope.Message, envelope.Result) {
 				return errNoRecords
 			}
@@ -509,14 +513,22 @@ func (a *ArbiscanAPI) StreamContractLogs(
 }
 
 // resolveToBlock devuelve el último bloque de la red para usarlo como cota
-// superior de las consultas. Es importante no usar un número fijo: en Arbitrum
-// los bloques ya pasan de 500 millones y un límite bajo dejaría fuera casi todo.
+// superior de las consultas.
+//
+// Es importante no usar un número fijo: en Arbitrum los bloques ya pasan de 500
+// millones y un límite bajo dejaría fuera casi todo. Si no se puede leer el
+// último bloque, se usa una cota muy alta en vez de un número que quede corto.
 func (a *ArbiscanAPI) resolveToBlock(ctx context.Context) uint64 {
 	if latest, err := a.LatestBlock(ctx); err == nil && latest > 0 {
 		return latest
 	}
-	return 99999999
+	log.Printf("[arbiscan] aviso: no se pudo leer el último bloque de la red; se usa una cota alta")
+	return arbiscanFallbackToBlock
 }
+
+// arbiscanFallbackToBlock se usa como cota superior cuando no se puede leer el
+// último bloque. Debe ser mayor que cualquier bloque real de la red.
+const arbiscanFallbackToBlock = uint64(9999999999)
 
 // SampleContractLogs devuelve hasta `limit` eventos del contrato (muestra).
 func (a *ArbiscanAPI) SampleContractLogs(ctx context.Context, contractAddr, topic0 string, limit int) ([]ArbiscanLog, bool, error) {
@@ -563,6 +575,12 @@ func (t ArbiscanTx) Failed() bool {
 	return t.IsError == "1" || t.TxReceiptStatus == "0"
 }
 
+// IsContractCreation indica si la transacción desplegó el contrato (no tiene
+// dirección destino). Esas transacciones no contienen comandas.
+func (t ArbiscanTx) IsContractCreation() bool {
+	return strings.TrimSpace(t.To) == ""
+}
+
 // blockNumberValue convierte el número de bloque (hex o decimal) a uint64.
 func (t ArbiscanTx) blockNumberValue() uint64 {
 	if n, err := strconv.ParseUint(strings.TrimPrefix(t.BlockNumber, "0x"), 16, 64); err == nil {
@@ -593,6 +611,8 @@ func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAd
 	to := a.resolveToBlock(ctx)
 	stack := []blockSpan{{from: 0, to: to}}
 
+	log.Printf("[arbiscan] recorrido de transacciones: rango [0, %d]", to)
+
 	for len(stack) > 0 {
 		if ctx.Err() != nil {
 			return total, ctx.Err()
@@ -603,6 +623,7 @@ func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAd
 
 		batch, err := a.fetchTransactionsRange(ctx, contractAddr, span.from, span.to)
 		if err != nil {
+			log.Printf("[arbiscan] rango [%d, %d] dio error: %v", span.from, span.to, err)
 			// Rango demasiado amplio para la API: se parte en dos.
 			if span.to > span.from {
 				mid := span.from + (span.to-span.from)/2
@@ -616,9 +637,13 @@ func (a *ArbiscanAPI) StreamContractTransactions(ctx context.Context, contractAd
 		// más transacciones que no llegó a devolver: se parte y se relee cada mitad.
 		if len(batch) >= arbiscanMaxRecordsPerQuery && span.to > span.from {
 			mid := span.from + (span.to-span.from)/2
+			log.Printf("[arbiscan] rango [%d, %d] llegó al tope de %d registros: se parte en [%d, %d] y [%d, %d]",
+				span.from, span.to, arbiscanMaxRecordsPerQuery, span.from, mid, mid+1, span.to)
 			stack = append([]blockSpan{{from: span.from, to: mid}, {from: mid + 1, to: span.to}}, stack...)
 			continue
 		}
+
+		log.Printf("[arbiscan] rango [%d, %d]: %d transacción(es)", span.from, span.to, len(batch))
 
 		if len(batch) > 0 && onBatch != nil {
 			if err := onBatch(batch); err != nil {
@@ -650,6 +675,7 @@ func (a *ArbiscanAPI) fetchTransactionsRange(ctx context.Context, contractAddr s
 		}
 
 		out = append(out, batch...)
+		log.Printf("[arbiscan] rango [%d, %d] página %d: %d transacción(es) (acumulado %d)", from, to, page, len(batch), len(out))
 
 		if len(batch) < a.PageSize() {
 			return out, nil
@@ -703,17 +729,35 @@ func (a *ArbiscanAPI) LatestBlock(ctx context.Context) (uint64, error) {
 	params.Set("module", "proxy")
 	params.Set("action", "eth_blockNumber")
 
-	var payload struct {
-		Result string `json:"result"`
-	}
-	if err := a.get(ctx, params, &payload); err != nil {
+	var raw json.RawMessage
+	if err := a.get(ctx, params, &raw); err != nil {
 		return 0, err
 	}
-	result := strings.TrimSpace(payload.Result)
-	if result == "" {
-		return 0, errors.New("respuesta vacía del nodo")
+
+	// eth_blockNumber devuelve "result" como cadena ("0x1f8b4a4d"). Otras rutas
+	// lo devuelven como objeto {"result": "0x..."}. Se aceptan ambas.
+	var asString string
+	if err := json.Unmarshal(raw, &asString); err == nil {
+		return parseHexUint(asString)
 	}
-	return strconv.ParseUint(strings.TrimPrefix(result, "0x"), 16, 64)
+
+	var asObject struct {
+		Result string `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &asObject); err == nil {
+		return parseHexUint(asObject.Result)
+	}
+
+	return 0, fmt.Errorf("no se pudo interpretar el último bloque de la red")
+}
+
+// parseHexUint interpreta un número en cadena ("0x1f8b" o "123456").
+func parseHexUint(raw string) (uint64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, fmt.Errorf("respuesta vacía del nodo")
+	}
+	return strconv.ParseUint(strings.TrimPrefix(raw, "0x"), 16, 64)
 }
 
 // parseArbiscanTime interpreta timestamps hexadecimales o unix.

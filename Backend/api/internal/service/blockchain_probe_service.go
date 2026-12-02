@@ -89,7 +89,7 @@ func (s *blockchainProbeService) Probe(ctx context.Context) (*domain.BlockchainP
 	if txErr == nil {
 		readable := 0
 		for _, tx := range txs {
-			if tx.Failed() {
+			if tx.Failed() || tx.IsContractCreation() {
 				continue
 			}
 			if sel := selectorOf(tx.Input); sel != "" && !containsString(selectors, sel) {
