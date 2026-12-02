@@ -2,37 +2,37 @@ package domain
 
 import "time"
 
-// BlockchainProbeResult resume la comprobación de la conexión con Arbiscan y lo
-// que hay en la dirección del contrato.
+// BlockchainProbeResult resume la comprobación de la conexión con la API de
+// Etherscan/Arbiscan y lo que hay en la dirección del contrato.
 //
-// Con la API key de Arbiscan y la dirección del contrato alcanza: no se recorre
-// la cadena de bloques.
+// Con la API key y la dirección del contrato alcanza: no se recorre la cadena
+// de bloques. El total exacto de comandas se ve al hacer la carga (el paso 2),
+// que es quien recorre todas las ventanas del contrato.
 type BlockchainProbeResult struct {
 	Network         string `json:"network"`
 	Provider        string `json:"provider"`
 	ContractAddress string `json:"contract_address"`
 	ChainID         int64  `json:"chain_id"`
 
-	// Configured indica si hay API key de Arbiscan configurada.
+	// Configured indica si hay API key configurada.
 	Configured bool `json:"configured"`
-	// APIMessage es el resultado de la comprobación contra Arbiscan.
+	// APIMessage es el resultado de la comprobación contra la API.
 	APIMessage string `json:"api_message"`
 
 	// Límites del plan y de la API.
 	RateLimitPerSec int `json:"rate_limit_per_sec"`
 	PageSize        int `json:"page_size"`
 
-	// TotalEvents es la cantidad de eventos (notarizaciones) del contrato.
-	TotalEvents int `json:"total_events"`
+	// SampleEvents es la cantidad de eventos (notarizaciones) encontrados en la
+	// muestra rápida del diagnóstico.
+	SampleEvents int `json:"sample_events"`
+	// SampleTruncated indica que la muestra se llenó: hay más comandas que las
+	// mostradas. El total exacto se obtiene en la carga.
+	SampleTruncated bool `json:"sample_truncated"`
 	// TotalTx es la cantidad de transacciones enviadas al contrato.
 	TotalTx int `json:"total_tx"`
-	// EstimatedCalls son las llamadas a la API para leerlo todo.
-	EstimatedCalls int `json:"estimated_calls"`
 
-	ETASeconds   int    `json:"eta_seconds"`
-	ETAPretty    string `json:"eta_pretty"`
-	ProbeSeconds float64 `json:"probe_seconds"`
-
-	Notes    []string  `json:"notes,omitempty"`
-	ProbedAt time.Time `json:"probed_at"`
+	ProbeSeconds float64   `json:"probe_seconds"`
+	Notes        []string  `json:"notes,omitempty"`
+	ProbedAt     time.Time `json:"probed_at"`
 }

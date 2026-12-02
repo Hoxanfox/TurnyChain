@@ -14,25 +14,24 @@ const authConfig = (token: string) => ({ headers: { Authorization: `Bearer ${tok
 // Tipos (espejo exacto de los DTOs del backend)
 // ---------------------------------------------------------------------------
 
-/** Comprobación de la conexión con Arbiscan y de lo que hay en el contrato. */
+/** Comprobación de la conexión con la API y de lo que hay en el contrato. */
 export interface ProbeResult {
   network: string;
   provider: string;
   contract_address: string;
   chain_id: number;
-  /** ¿Hay API key de Arbiscan configurada? */
+  /** ¿Hay API key configurada? */
   configured: boolean;
-  /** Resultado de la comprobación contra Arbiscan. */
+  /** Resultado de la comprobación contra la API. */
   api_message: string;
   rate_limit_per_sec: number;
   page_size: number;
-  /** Notarizaciones (eventos) que tiene el contrato. */
-  total_events: number;
+  /** Notarizaciones encontradas en la muestra rápida del diagnóstico. */
+  sample_events: number;
+  /** true si la muestra se llenó: hay más comandas de las mostradas. */
+  sample_truncated: boolean;
   /** Transacciones enviadas al contrato. */
   total_tx: number;
-  estimated_calls: number;
-  eta_seconds: number;
-  eta_pretty: string;
   probe_seconds: number;
   notes?: string[];
   probed_at: string;

@@ -31,14 +31,20 @@ type ArbiscanAPI struct {
 	cfg     ArbiscanConfig
 	client  *http.Client
 	limiter *rateLimiter
+
+	requestsMu sync.Mutex
+	requests   int
 }
 
 // ArbiscanConfig describe cómo llegar a la API.
 type ArbiscanConfig struct {
 	// BaseURL del endpoint (sin la query string).
 	BaseURL string
-	// APIKey es obligatoria en Arbiscan.
+	// APIKey es obligatoria.
 	APIKey string
+	// ChainID identifica la red: 42161 = Arbitrum One. Etherscan V2 usa una sola
+	// URL para todas las cadenas y se elige con este parámetro.
+	ChainID int
 	// Label es una etiqueta segura para la UI (nunca contiene la API key).
 	Label string
 	// RateLimitPerSecond es el techo de peticiones del plan.
@@ -49,14 +55,27 @@ type ArbiscanConfig struct {
 
 // LoadArbiscanConfigFromEnv arma la configuración desde el entorno.
 //
-//	ARBISCAN_API_URL   (opcional) https://api.arbiscan.io/api
-//	ARBISCAN_API_KEY   (obligatoria)
-//	ARBISCAN_RATE_LIMIT (opcional) peticiones por segundo, por defecto 3
+//	ARBISCAN_API_KEY / ETHERSCAN_API_KEY  (obligatoria)
+//	ARBISCAN_API_URL / ETHERSCAN_API_URL  (opcional) https://api.etherscan.io/v2/api
+//	CHAIN_ID                              (opcional) 42161 = Arbitrum One
+//	ARBISCAN_RATE_LIMIT                   (opcional) peticiones por segundo, por defecto 3
 func LoadArbiscanConfigFromEnv() ArbiscanConfig {
-	base := strings.TrimSpace(os.Getenv("ARBISCAN_API_URL"))
-	if base == "" {
-		base = defaultArbiscanBaseURL
+	base := firstNonEmpty(
+		os.Getenv("ARBISCAN_API_URL"),
+		os.Getenv("ETHERSCAN_API_URL"),
+		defaultArbiscanBaseURL,
+	)
+
+	key := firstNonEmpty(
+		os.Getenv("ARBISCAN_API_KEY"),
+		os.Getenv("ETHERSCAN_API_KEY"),
+	)
+
+	chainID := 42161
+	if v, err := strconv.Atoi(os.Getenv("CHAIN_ID")); err == nil && v > 0 {
+		chainID = v
 	}
+
 	rate := 3
 	if v, err := strconv.Atoi(os.Getenv("ARBISCAN_RATE_LIMIT")); err == nil && v > 0 {
 		rate = v
@@ -64,20 +83,25 @@ func LoadArbiscanConfigFromEnv() ArbiscanConfig {
 
 	return ArbiscanConfig{
 		BaseURL:            strings.TrimRight(base, "/"),
-		APIKey:             strings.TrimSpace(os.Getenv("ARBISCAN_API_KEY")),
-		Label:              "Arbiscan",
+		APIKey:             strings.TrimSpace(key),
+		ChainID:            chainID,
+		Label:              "Etherscan",
 		RateLimitPerSecond: rate,
 		PageSize:           arbiscanMaxPageSize,
 	}
 }
 
 const (
-	// defaultArbiscanBaseURL es el endpoint público de Arbiscan.
-	defaultArbiscanBaseURL = "https://api.arbiscan.io/api"
+	// defaultArbiscanBaseURL es el endpoint unificado de Etherscan V2: una sola
+	// URL para todas las cadenas, eligiéndolas con el parámetro chainid.
+	defaultArbiscanBaseURL = "https://api.etherscan.io/v2/api"
 	// arbiscanMaxPageSize es el máximo de resultados por página de la API.
 	arbiscanMaxPageSize = 1000
 	// arbiscanMaxAttempts es la cantidad de reintentos ante rate limit.
 	arbiscanMaxAttempts = 5
+	// contractLogSplitMin es el tamaño mínimo de ventana antes de rendirse al
+	// partir un rango de bloques.
+	contractLogSplitMin = uint64(1)
 )
 
 // Configured indica si hay API key configurada.
@@ -99,6 +123,22 @@ func (a *ArbiscanAPI) PageSize() int {
 		return arbiscanMaxPageSize
 	}
 	return a.cfg.PageSize
+}
+
+// Requests devuelve cuántas llamadas se hicieron a la API desde el arranque.
+func (a *ArbiscanAPI) Requests() int {
+	if a == nil {
+		return 0
+	}
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	return a.requests
+}
+
+func (a *ArbiscanAPI) countRequest() {
+	a.requestsMu.Lock()
+	a.requests++
+	a.requestsMu.Unlock()
 }
 
 // NewArbiscanAPI construye el cliente.
@@ -184,12 +224,18 @@ func isRateLimitMessage(msg string) bool {
 
 // get hace una petición a la API, respetando el límite de peticiones por
 // segundo y reintentando solo cuando la API lo pide.
+//
+// Todas las llamadas llevan chainid: Etherscan V2 usa una sola URL para todas
+// las cadenas y la red se elige con ese parámetro.
 func (a *ArbiscanAPI) get(ctx context.Context, params url.Values, out interface{}) error {
 	if !a.Configured() {
-		return errors.New("falta ARBISCAN_API_KEY en el entorno")
+		return errors.New("falta ARBISCAN_API_KEY (o ETHERSCAN_API_KEY) en el entorno")
 	}
 
 	params.Set("apikey", a.cfg.APIKey)
+	if a.cfg.ChainID > 0 {
+		params.Set("chainid", strconv.Itoa(a.cfg.ChainID))
+	}
 	endpoint := a.cfg.BaseURL + "?" + params.Encode()
 
 	var lastErr error
@@ -202,6 +248,7 @@ func (a *ArbiscanAPI) get(ctx context.Context, params url.Values, out interface{
 		if err != nil {
 			return err
 		}
+		a.countRequest()
 
 		resp, err := a.client.Do(req)
 		if err != nil {
@@ -334,27 +381,30 @@ func (l ArbiscanLog) blockNumberValue() uint64 {
 	return 0
 }
 
-// GetContractLogs devuelve una página de los eventos del contrato (por topic0).
-//
-// Es la consulta que reemplaza al barrido de bloques: Arbiscan ya indexó esos
-// eventos y los devuelve paginados.
-func (a *ArbiscanAPI) GetContractLogs(ctx context.Context, contractAddr, topic0 string, page, offset int) ([]ArbiscanLog, error) {
-	if page <= 0 {
-		page = 1
-	}
-	if offset <= 0 {
-		offset = a.PageSize()
+// blockSpan es un tramo de bloques a consultar.
+type blockSpan struct {
+	from uint64
+	to   uint64
+}
+
+// FetchContractLogs devuelve los eventos del contrato dentro del rango de
+// bloques indicado. La API limita la cantidad de resultados por llamada.
+func (a *ArbiscanAPI) FetchContractLogs(ctx context.Context, contractAddr, topic0 string, fromBlock, toBlock uint64, limit int) ([]ArbiscanLog, error) {
+	if limit <= 0 {
+		limit = a.PageSize()
 	}
 
 	params := url.Values{}
 	params.Set("module", "logs")
 	params.Set("action", "getLogs")
 	params.Set("address", contractAddr)
-	params.Set("topic0", topic0)
-	params.Set("fromBlock", "0")
-	params.Set("toBlock", "99999999")
-	params.Set("page", strconv.Itoa(page))
-	params.Set("offset", strconv.Itoa(offset))
+	if strings.TrimSpace(topic0) != "" {
+		params.Set("topic0", topic0)
+	}
+	params.Set("fromBlock", strconv.FormatUint(fromBlock, 10))
+	params.Set("toBlock", strconv.FormatUint(toBlock, 10))
+	params.Set("page", "1")
+	params.Set("offset", strconv.Itoa(limit))
 	params.Set("sort", "asc")
 
 	var logs []ArbiscanLog
@@ -365,6 +415,89 @@ func (a *ArbiscanAPI) GetContractLogs(ctx context.Context, contractAddr, topic0 
 		return nil, err
 	}
 	return logs, nil
+}
+
+// StreamContractLogs recorre TODO el rango de bloques del contrato y entrega los
+// eventos por tandas.
+//
+// No depende de la paginación de la API: si una ventana devuelve más resultados
+// de los que caben (o el nodo rechaza el rango por ser demasiado amplio), se
+// parte en dos y se vuelve a intentar. Así funciona igual con APIs que limitan el
+// rango de bloques, las que limitan la cantidad de resultados, o ambas.
+//
+// Solo se emite en las hojas del árbol de partición: nunca se duplica un evento.
+func (a *ArbiscanAPI) StreamContractLogs(
+	ctx context.Context,
+	contractAddr, topic0 string,
+	fromBlock, toBlock uint64,
+	onBatch func([]ArbiscanLog) error,
+) (int, error) {
+	total := 0
+	pageSize := a.PageSize()
+	stack := []blockSpan{{from: fromBlock, to: toBlock}}
+
+	for len(stack) > 0 {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+
+		span := stack[0]
+		stack = stack[1:]
+
+		logs, err := a.FetchContractLogs(ctx, contractAddr, topic0, span.from, span.to, pageSize)
+		if err != nil {
+			// Rango demasiado amplio para la API: se parte en dos.
+			if span.to > span.from {
+				mid := span.from + (span.to-span.from)/2
+				stack = append([]blockSpan{{from: span.from, to: mid}, {from: mid + 1, to: span.to}}, stack...)
+				continue
+			}
+			return total, fmt.Errorf("bloque %d: %w", span.from, err)
+		}
+
+		// Si la ventana devolvió todo lo que cabía, puede haber más eventos que
+		// la API no entregó: se parte y se relee cada mitad para no perder ninguno.
+		if len(logs) >= pageSize && span.to > span.from {
+			mid := span.from + (span.to-span.from)/2
+			stack = append([]blockSpan{{from: span.from, to: mid}, {from: mid + 1, to: span.to}}, stack...)
+			continue
+		}
+
+		// Hoja definitiva: se entrega.
+		if len(logs) > 0 {
+			if onBatch != nil {
+				if err := onBatch(logs); err != nil {
+					return total, err
+				}
+			}
+			total += len(logs)
+		}
+	}
+
+	return total, nil
+}
+
+// resolveToBlock devuelve el último bloque de la red para usarlo como cota
+// superior de las consultas. Es importante no usar un número fijo: en Arbitrum
+// los bloques ya pasan de 500 millones y un límite bajo dejaría fuera casi todo.
+func (a *ArbiscanAPI) resolveToBlock(ctx context.Context) uint64 {
+	if latest, err := a.LatestBlock(ctx); err == nil && latest > 0 {
+		return latest
+	}
+	return 99999999
+}
+
+// SampleContractLogs devuelve hasta `limit` eventos del contrato (muestra).
+func (a *ArbiscanAPI) SampleContractLogs(ctx context.Context, contractAddr, topic0 string, limit int) ([]ArbiscanLog, bool, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	to := a.resolveToBlock(ctx)
+	logs, err := a.FetchContractLogs(ctx, contractAddr, topic0, 0, to, limit)
+	if err != nil {
+		return nil, false, err
+	}
+	return logs, len(logs) >= limit, nil
 }
 
 // ArbiscanTx es una transacción enviada al contrato.
@@ -411,7 +544,7 @@ func (a *ArbiscanAPI) GetContractTransactions(ctx context.Context, contractAddr 
 	params.Set("action", "txlist")
 	params.Set("address", contractAddr)
 	params.Set("startblock", "0")
-	params.Set("endblock", "99999999")
+	params.Set("endblock", strconv.FormatUint(a.resolveToBlock(ctx), 10))
 	params.Set("page", strconv.Itoa(page))
 	params.Set("offset", strconv.Itoa(offset))
 	params.Set("sort", "asc")
@@ -443,62 +576,6 @@ func (a *ArbiscanAPI) LatestBlock(ctx context.Context) (uint64, error) {
 		return 0, errors.New("respuesta vacía del nodo")
 	}
 	return strconv.ParseUint(strings.TrimPrefix(result, "0x"), 16, 64)
-}
-
-// CountContractLogs estima cuántos eventos tiene el contrato, buscando la
-// última página con contenido. Con ~log2(páginas) llamadas se obtiene el total.
-func (a *ArbiscanAPI) CountContractLogs(ctx context.Context, contractAddr, topic0 string) (int, error) {
-	pageSize := a.PageSize()
-
-	last, err := a.GetContractLogs(ctx, contractAddr, topic0, 1, pageSize)
-	if err != nil {
-		return 0, err
-	}
-	if len(last) < pageSize {
-		return len(last), nil
-	}
-
-	// Búsqueda binaria sobre el número de página.
-	lo, hi := 2, 2
-	for {
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		page, err := a.GetContractLogs(ctx, contractAddr, topic0, hi, pageSize)
-		if err != nil {
-			return 0, err
-		}
-		if len(page) == 0 {
-			break
-		}
-		lo = hi
-		hi *= 2
-		if hi > 100_000 {
-			break
-		}
-	}
-
-	for lo < hi {
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		mid := (lo + hi + 1) / 2
-		page, err := a.GetContractLogs(ctx, contractAddr, topic0, mid, pageSize)
-		if err != nil {
-			return 0, err
-		}
-		if len(page) > 0 {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-
-	page, err := a.GetContractLogs(ctx, contractAddr, topic0, lo, pageSize)
-	if err != nil {
-		return 0, err
-	}
-	return (lo-1)*pageSize + len(page), nil
 }
 
 // parseArbiscanTime interpreta timestamps hexadecimales o unix.

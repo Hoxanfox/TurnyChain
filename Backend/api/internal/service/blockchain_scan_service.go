@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strconv"
 	"sync"
 	"time"
 
@@ -223,7 +222,7 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 	}
 
 	started := s.now()
-	logs, err := s.api.GetContractLogs(context.Background(), s.contractAddr, s.eventTopic(), 1, limit)
+	logs, err := s.api.FetchContractLogs(context.Background(), s.contractAddr, s.eventTopic(), 0, s.api.resolveToBlock(context.Background()), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -247,58 +246,25 @@ func (s *blockchainScanService) ListContractEvents(limit int) (*domain.ContractE
 // Bucle de carga
 // ---------------------------------------------------------------------------
 
-// runLoad recorre las páginas de eventos del contrato y las guarda en el cache.
+// runLoad recorre los eventos del contrato y los guarda en el cache.
 //
 // Es idempotente: el upsert por tx_hash hace que repetir la carga nunca duplique.
 func (s *blockchainScanService) runLoad(ctx context.Context) {
 	topic0 := s.eventTopic()
-	pageSize := s.api.PageSize()
+	started := s.now()
+	to := s.api.resolveToBlock(ctx)
 
-	// Total conocido (best effort): sirve para mostrar progreso real.
-	if total, err := s.api.CountContractLogs(ctx, s.contractAddr, topic0); err == nil {
-		s.mu.Lock()
-		s.progress.TotalEvents = total
-		s.updateDerivedLocked()
-		s.mu.Unlock()
-		s.broadcastProgress(true)
-	}
+	s.mu.Lock()
+	s.progress.Message = "Leyendo las comandas del contrato…"
+	s.mu.Unlock()
 
-	page := 1
-	for {
-		if ctx.Err() != nil {
-			s.finishLoad("Carga cancelada", domain.ScanProgressIdle)
-			return
-		}
+	_, err := s.api.StreamContractLogs(ctx, s.contractAddr, topic0, 0, to, func(logs []ArbiscanLog) error {
 		if s.pauseRequested() {
-			s.markPaused(page)
+			s.markPaused()
 			s.waitForResume(ctx)
 			if ctx.Err() != nil {
-				s.finishLoad("Carga cancelada", domain.ScanProgressIdle)
-				return
+				return ctx.Err()
 			}
-		}
-
-		logs, err := s.api.GetContractLogs(ctx, s.contractAddr, topic0, page, pageSize)
-		s.mu.Lock()
-		s.progress.Requests++
-		s.mu.Unlock()
-
-		if err != nil {
-			s.recordError(fmt.Sprintf("página %d: %s", page, err.Error()))
-			// Un reintento automático ante errores transitorios de la API.
-			logs, err = s.api.GetContractLogs(ctx, s.contractAddr, topic0, page, pageSize)
-			s.mu.Lock()
-			s.progress.Requests++
-			s.mu.Unlock()
-			if err != nil {
-				s.finishLoad("Carga interrumpida: "+err.Error(), domain.ScanProgressError)
-				return
-			}
-		}
-
-		if len(logs) == 0 {
-			s.finishLoad("Carga completada", domain.ScanProgressDone)
-			return
 		}
 
 		records := make([]*domain.BlockchainInvoiceRecord, 0, len(logs))
@@ -308,24 +274,42 @@ func (s *blockchainScanService) runLoad(ctx context.Context) {
 
 		saved, saveErr := s.backup.SaveInvoices(records)
 		if saveErr != nil {
-			s.recordError("guardando página " + strconv.Itoa(page) + ": " + saveErr.Error())
+			s.recordError("guardando comandas: " + saveErr.Error())
 		}
 
 		s.mu.Lock()
-		s.progress.Page = page
 		s.progress.ProcessedEvents += len(logs)
 		s.progress.SavedInvoices += saved
+		s.progress.Requests = s.api.Requests()
 		s.progress.UpdatedAt = s.now().UTC()
 		s.updateDerivedLocked()
 		s.mu.Unlock()
-		s.broadcastProgress(false)
 
-		if len(logs) < pageSize {
-			s.finishLoad("Carga completada", domain.ScanProgressDone)
-			return
-		}
-		page++
+		s.broadcastProgress(false)
+		return nil
+	})
+
+	s.mu.Lock()
+	s.progress.Requests = s.api.Requests()
+	s.progress.TotalEvents = s.progress.ProcessedEvents
+	s.progress.UpdatedAt = s.now().UTC()
+	if err != nil {
+		s.progress.Errors++
+		s.progress.ErrorsDetail = appendBounded(s.progress.ErrorsDetail, err.Error(), scanMaxErrorDetail)
+		s.mu.Unlock()
+		s.finishLoad("Carga interrumpida: "+err.Error(), domain.ScanProgressError)
+		return
 	}
+	s.mu.Unlock()
+
+	elapsed := s.now().Sub(started).Seconds()
+	if elapsed > 0 && s.progress.ProcessedEvents > 0 {
+		s.mu.Lock()
+		s.progress.EventsPerSecond = float64(s.progress.ProcessedEvents) / elapsed
+		s.mu.Unlock()
+	}
+
+	s.finishLoad("Carga completada", domain.ScanProgressDone)
 }
 
 // finishLoad cierra la carga y publica el estado final.
@@ -351,17 +335,16 @@ func (s *blockchainScanService) finishLoad(message, status string) {
 }
 
 // markPaused detiene la carga y guarda el avance.
-func (s *blockchainScanService) markPaused(page int) {
+func (s *blockchainScanService) markPaused() {
 	s.mu.Lock()
 	s.paused = true
 	s.progress.Status = domain.ScanProgressPaused
-	s.progress.Page = page
-	s.progress.Message = fmt.Sprintf("Carga en pausa (página %d)", page)
+	s.progress.Message = fmt.Sprintf("Carga en pausa (%d comandas leídas)", s.progress.ProcessedEvents)
 	s.progress.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
 
 	s.broadcastProgress(true)
-	log.Printf("[blockchain-load] en pausa en la página %d", page)
+	log.Printf("[blockchain-load] en pausa con %d comanda(s) leída(s)", s.progress.ProcessedEvents)
 }
 
 // waitForResume bloquea el bucle mientras se pida la pausa y no se cancele.

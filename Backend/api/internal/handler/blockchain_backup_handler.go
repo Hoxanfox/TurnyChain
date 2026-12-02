@@ -61,8 +61,8 @@ func (h *BlockchainBackupHandler) Probe(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	log.Printf("[blockchain-probe] ok provider=%s eventos=%d llamadas=%d eta=%ds",
-		result.Provider, result.TotalEvents, result.EstimatedCalls, result.ETASeconds)
+	log.Printf("[blockchain-probe] ok provider=%s configurada=%v muestra=%d tx=%d en %.2fs",
+		result.Provider, result.Configured, result.SampleEvents, result.TotalTx, result.ProbeSeconds)
 
 	return c.JSON(result)
 }
