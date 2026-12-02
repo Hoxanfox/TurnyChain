@@ -391,7 +391,7 @@ func (s *blockchainScanService) runExplorerScan(ctx context.Context, from, to ui
 				// Tramo demasiado amplio para esta API: se parte en dos.
 				mid := win.from + (win.to-win.from)/2
 				queue = append([]scanWindow{{from: win.from, to: mid}, {from: mid + 1, to: win.to}}, queue...)
-				s.setStep(int(mid - win.from + 1))
+				s.setStep(mid - win.from + 1)
 				continue
 			}
 			s.addFailed(win)
