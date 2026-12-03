@@ -52,6 +52,7 @@ import './styles/Gamification.css';
 import { getTableOccupancyStatus } from './utils/tableOccupancy';
 import { syncCartReservations, releaseCartReservations, getManagedStock } from '../inventory/api/managedStockAPI';
 import { stockUpdated } from '../admin/components/menu/api/menuSlice';
+import { MdAdd, MdArrowBack, MdHistory, MdStars, MdToday, MdWarning } from 'react-icons/md';
 
 interface WaiterDashboardDesktopProps {
   sendMessage?: (type: string, payload: any) => void;
@@ -790,13 +791,19 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
               className={`font-bold cursor-pointer inline-block ${hasWsNotification ? 'drop-shadow-md text-yellow-300' : ''} ${isMaestro ? 'maestro-text text-2xl tracking-wide' : 'text-xl text-white'}`}
               title={hasWsNotification ? (lastWsNotification || 'Nuevas notificaciones - Clic para limpiar') : ''}
             >
-              {isMaestro ? `⭐ Consagrado` : 'Panel Mesero'}
+              {isMaestro ? (
+                <span className="inline-flex items-center gap-1">
+                  <MdStars aria-hidden="true" focusable="false" className="text-amber-300" />
+                  Consagrado
+                </span>
+              ) : 'Panel Mesero'}
             </h1>
           </div>
           <div className="flex gap-3 items-center z-10">
             <button 
               onClick={() => setShowQRModal(true)}
-              className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors shadow-sm"
+              aria-label="Mostrar código QR"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               title="Mostrar Código QR"
             >
               <FaQrcode className="text-white text-lg" />
@@ -804,37 +811,42 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
             {(user?.role === 'mesero' || user?.role === 'cajero') && (
               <button 
                 onClick={() => setShowPanicModal(true)}
-                className="w-9 h-9 bg-red-500/80 rounded-full flex items-center justify-center hover:bg-red-600 transition-colors shadow-sm border border-red-300"
+                aria-label="Reportar producto agotado"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-red-200 bg-red-500/90 text-white shadow-sm transition-colors hover:bg-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 title="Reportar Agotado"
               >
-                <span className="text-white">🚨</span>
+                <MdWarning aria-hidden="true" focusable="false" className="text-xl" />
               </button>
             )}
             {user?.role === 'cajero' && (
               <button
                 onClick={() => navigate('/dashboard')}
-                className="bg-amber-500 text-white px-4 py-1.5 rounded-lg shadow-sm hover:bg-amber-600 transition-colors font-bold"
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-bold text-white shadow-sm transition-colors hover:bg-amber-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
+                <MdArrowBack aria-hidden="true" focusable="false" />
                 Volver a Caja
               </button>
             )}
             <button
               onClick={() => setIsMyOrdersModalOpen(true)}
-              className="bg-white text-indigo-700 px-4 py-1.5 rounded-lg shadow-sm hover:bg-gray-50 transition-colors font-medium"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-white px-4 text-sm font-medium text-indigo-700 shadow-sm transition-colors hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
+              <MdToday aria-hidden="true" focusable="false" />
               Hoy
             </button>
             <button
               onClick={() => setIsHistoryModalOpen(true)}
-              className="bg-indigo-800 text-white px-4 py-1.5 rounded-lg shadow-sm hover:bg-indigo-900 transition-colors font-medium"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-800 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-indigo-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
+              <MdHistory aria-hidden="true" focusable="false" />
               Historial
             </button>
             <button
               onClick={() => setIsParentPickerOpen(true)}
-              className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg shadow-sm hover:bg-emerald-700 transition-colors font-medium"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
-              ➕ Comanda Adicional
+              <MdAdd aria-hidden="true" focusable="false" className="text-lg" />
+              Comanda Adicional
             </button>
             <WaiterProfileMenu />
           </div>
@@ -1028,7 +1040,6 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
                 onTableChange={setTableId}
                 onCartAction={handleCartAction}
                 onSendOrderWithoutCharge={(notes) => handleSendOrder(notes, 'send')}
-                onChargeAndSendOrder={(notes) => handleSendOrder(notes, 'charge')}
                 onEditItem={handleEditCartItem}
                 onUpdateItemPrice={handleUpdateItemPrice}
                 onIncrementQuantity={handleIncrementQuantity}

@@ -12,7 +12,21 @@ import { validatePaymentSession, validatePrinterOperational } from '../auth/sess
 import type { MenuItem, CartItem } from '../../types/menu';
 import type { Order } from '../../types/orders';
 import { FaQrcode } from 'react-icons/fa';
-import { MdNotificationsActive, MdNotificationsNone } from 'react-icons/md';
+import {
+  MdNotificationsActive,
+  MdNotificationsNone,
+  MdTableRestaurant,
+  MdRestaurantMenu,
+  MdReceiptLong,
+  MdPayments,
+  MdSwapHoriz,
+  MdWarning,
+  MdBuild,
+  MdGroup,
+  MdInventory,
+  MdArrowBack,
+  MdStars,
+} from 'react-icons/md';
 import OrderDetailModal from '../shared/orders/components/OrderDetailModal.tsx';
 import CheckoutModal from './components/CheckoutModal';
 import CheckoutBeforeSendModal from './components/CheckoutBeforeSendModal';
@@ -23,6 +37,7 @@ import WaiterProfileMenu from './components/WaiterProfileMenu';
 import CustomizeOrderItemModal from './components/CustomizeOrderItemModal';
 import QRModal from './components/QRModal';
 import PanicButtonModal from './components/PanicButtonModal';
+import OrderTabsModal from './components/OrderTabsModal';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import type { Swiper as SwiperType } from 'swiper';
 import 'swiper/swiper-bundle.css';
@@ -68,6 +83,14 @@ import './styles/Gamification.css';
 import { syncCartReservations, releaseCartReservations, getManagedStock } from '../inventory/api/managedStockAPI';
 import { stockUpdated } from '../admin/components/menu/api/menuSlice';
 
+const WAITER_NAV_ITEMS = [
+  { slide: 0, label: 'Mesas', icon: MdTableRestaurant, iconClass: 'text-emerald-700', activeClass: 'bg-emerald-50 text-emerald-800', focusClass: 'focus-visible:outline-emerald-700', dividerClass: 'border-emerald-200' },
+  { slide: 1, label: 'Menú', icon: MdRestaurantMenu, iconClass: 'text-sky-700', activeClass: 'bg-sky-50 text-sky-800', focusClass: 'focus-visible:outline-sky-700', dividerClass: 'border-sky-200' },
+  { slide: 2, label: 'Pedido', icon: MdReceiptLong, iconClass: 'text-indigo-700', activeClass: 'bg-indigo-50 text-indigo-800', focusClass: 'focus-visible:outline-indigo-700', dividerClass: 'border-indigo-200' },
+  { slide: 3, label: 'Pagos', icon: MdPayments, iconClass: 'text-amber-800', activeClass: 'bg-amber-50 text-amber-900', focusClass: 'focus-visible:outline-amber-700', dividerClass: 'border-amber-200' },
+  { slide: 4, label: 'Avisos', icon: MdSwapHoriz, iconClass: 'text-cyan-800', activeClass: 'bg-cyan-50 text-cyan-900', focusClass: 'focus-visible:outline-cyan-700', dividerClass: 'border-cyan-200' },
+];
+
 interface OrderTab {
   id: string;
   name: string;
@@ -95,6 +118,8 @@ const WaiterDashboard: React.FC = () => {
 
   const [lastRawWsMessage, setLastRawWsMessage] = useState<any>(null);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [isOrderTabsModalOpen, setIsOrderTabsModalOpen] = useState(false);
+  const handleCloseOrderTabsModal = useCallback(() => setIsOrderTabsModalOpen(false), []);
 
   // 🏆 Hook de Gamificación
   const { isMaestro, isCelebrating, stopCelebrating } = useWaiterGamification();
@@ -235,6 +260,22 @@ const WaiterDashboard: React.FC = () => {
     }
   };
 
+  const handleCreateTab = () => {
+    const newId = globalThis.crypto?.randomUUID?.() ?? Date.now().toString();
+    const nextTabNumber = tabs.reduce((highestNumber, tab) => {
+      const match = tab.name.match(/^Comanda (\d+)$/);
+      return Math.max(highestNumber, match ? Number(match[1]) : 0);
+    }, 0) + 1;
+
+    setTabs(currentTabs => [
+      ...currentTabs,
+      { id: newId, name: `Comanda ${nextTabNumber}`, cart: [], tableId: '', orderType: 'mesa' }
+    ]);
+    setActiveTabId(newId);
+    setIsOrderTabsModalOpen(false);
+    swiperRef.current?.slideTo(1);
+  };
+
   const [deliveryData, setDeliveryData] = useState<{
     address: string;
     phone: string;
@@ -269,10 +310,10 @@ const WaiterDashboard: React.FC = () => {
     const hasVerification = orders.some((order) => order.status === 'por_verificar');
     const allPaid = orders.length > 0 && orders.every((order) => order.status === 'pagado');
 
-    if (hasToCollect) return 'from-red-600 via-red-700 to-rose-800';
-    if (hasVerification) return 'from-amber-500 via-yellow-600 to-orange-600';
-    if (allPaid) return 'from-green-600 via-emerald-700 to-teal-800';
-    return 'from-indigo-600 to-indigo-700';
+    if (hasToCollect) return { gradient: 'from-red-600 via-red-700 to-rose-800', border: 'border-red-700' };
+    if (hasVerification) return { gradient: 'from-amber-500 via-yellow-600 to-orange-600', border: 'border-amber-600' };
+    if (allPaid) return { gradient: 'from-green-600 via-emerald-700 to-teal-800', border: 'border-emerald-700' };
+    return { gradient: 'from-indigo-600 to-indigo-700', border: 'border-indigo-700' };
   })();
 
   const buildRequestId = () =>
@@ -383,18 +424,6 @@ const WaiterDashboard: React.FC = () => {
     };
   }, []);
 
-  // Si es desktop, renderizar la vista de escritorio
-  if (isDesktop) {
-    return (
-      <WaiterDashboardDesktop
-        sendMessage={sendMessage}
-        hasWsNotification={hasWsNotification}
-        lastWsNotification={lastWsNotification}
-        onClearWsNotification={() => setHasWsNotification(false)}
-      />
-    );
-  }
-
   const handleConfirmCustomization = (customizationData: CustomizationData) => {
     if (!customizingItem) return;
 
@@ -438,6 +467,9 @@ const WaiterDashboard: React.FC = () => {
     if (selectedParentOrder) {
       setSelectedParentOrder(null);
     }
+    if (newOrderType === 'mesa' && orderType !== 'mesa') {
+      setTableId('');
+    }
     setOrderType(newOrderType);
     // Limpiar datos de delivery si cambia de tipo
     if (newOrderType !== 'domicilio') {
@@ -449,17 +481,22 @@ const WaiterDashboard: React.FC = () => {
     setCart(currentCart => toggleItemTakeout(currentCart, cartItemId));
   };
 
-  const handleTableSelectedAndNavigate = () => {
-    // Navegar automáticamente al menú cuando se selecciona una mesa
-    swiperRef.current?.slideNext();
+  const handleRequestDeliveryInfo = () => {
+    if (deliveryData) return;
+
+    setPendingSubmissionMode(null);
+    setPendingTakeoutNotes('');
+    setShowDeliveryModal(true);
   };
+
+  const handleDeliveryInfoClose = useCallback(() => {
+    setShowDeliveryModal(false);
+    setPendingSubmissionMode(null);
+    setPendingTakeoutNotes('');
+  }, []);
 
   const handleNavigateToMenu = () => {
     swiperRef.current?.slideTo(1);
-  };
-
-  const handleNavigateToTables = () => {
-    swiperRef.current?.slideTo(0);
   };
 
   const handleNavigateToCart = () => {
@@ -606,7 +643,11 @@ const WaiterDashboard: React.FC = () => {
     }
   };
 
-  const handleSendOrder = (notes?: string, mode: 'charge' | 'send' = 'charge') => {
+  const handleSendOrder = (
+    notes?: string,
+    mode: 'charge' | 'send' = 'charge',
+    deliveryDataOverride?: { address: string; phone: string; notes?: string }
+  ) => {
     if (!canSendOrderWithConnectivity(cart, tableId, isOnline)) {
       if (!isOnline) {
         toast.error('Sin conexion a internet. Revisa tu red antes de enviar.');
@@ -617,7 +658,7 @@ const WaiterDashboard: React.FC = () => {
     // Validar nota especial obligatoria para llevar
     if (orderType === 'llevar') {
       if (!notes || notes.trim() === '') {
-        toast.error('Debes ingresar una nota especial para pedidos para llevar.');
+        toast.error('Debes ingresar el nombre de la persona que reclama el pedido.');
         return;
       }
       setCheckoutTakeoutNotes(notes);
@@ -626,7 +667,7 @@ const WaiterDashboard: React.FC = () => {
     }
 
     // Si es domicilio y no hay datos de entrega, mostrar modal
-    if (orderType === 'domicilio' && !deliveryData) {
+    if (orderType === 'domicilio' && !deliveryDataOverride && !deliveryData) {
       setPendingSubmissionMode(mode);
       setPendingTakeoutNotes(notes || '');
       setShowDeliveryModal(true);
@@ -656,13 +697,16 @@ const WaiterDashboard: React.FC = () => {
     phone: string;
     notes?: string;
   }) => {
+    const submissionMode = pendingSubmissionMode;
+    const submissionNotes = pendingTakeoutNotes;
     setDeliveryData(data);
     setShowDeliveryModal(false);
-
-    // Continuar con el proceso de envío
-    handleSendOrder(pendingTakeoutNotes, pendingSubmissionMode || 'charge');
     setPendingSubmissionMode(null);
     setPendingTakeoutNotes('');
+
+    if (submissionMode) {
+      handleSendOrder(submissionNotes, submissionMode, data);
+    }
   };
 
   const handleConfirmSendWithoutCharge = async () => {
@@ -880,6 +924,35 @@ const WaiterDashboard: React.FC = () => {
   };
 
   const selectedTable = findTableById(tables, tableId);
+  const orderTabSummaries = tabs.map(tab => {
+    const tabTable = findTableById(tables, tab.tableId);
+    const description = tab.orderType === 'llevar'
+      ? 'Para llevar · Mesa 9999'
+      : tab.orderType === 'domicilio'
+        ? 'Domicilio · Mesa 9998'
+        : tabTable
+          ? `Mesa ${tabTable.table_number} · Consumo en local`
+          : 'Mesa sin seleccionar';
+
+    return {
+      id: tab.id,
+      name: tab.name,
+      itemCount: tab.cart.length,
+      description
+    };
+  });
+
+  // Keep the responsive branch after all hooks so resizing never changes hook order.
+  if (isDesktop) {
+    return (
+      <WaiterDashboardDesktop
+        sendMessage={sendMessage}
+        hasWsNotification={hasWsNotification}
+        lastWsNotification={lastWsNotification}
+        onClearWsNotification={() => setHasWsNotification(false)}
+      />
+    );
+  }
 
   return (
     <>
@@ -904,11 +977,11 @@ const WaiterDashboard: React.FC = () => {
           </div>
         )}
 
-        <header className={`relative z-50 px-4 py-2 flex justify-between items-center shadow-md transition-all duration-500 bg-gradient-to-r ${waiterHeaderTone}`}>
+        <header className={`relative z-50 flex items-center justify-between px-3 py-2 shadow-md transition-all duration-500 bg-gradient-to-r sm:px-4 ${waiterHeaderTone.gradient}`}>
           {/* Capa de Fondos Gamificación */}
           <div className="gamification-bg-container rounded-b-lg">
           </div>
-          <div className="flex items-center gap-2 z-10">
+          <div className="z-10 flex min-w-0 items-center gap-2">
             <h1 
               onClick={() => {
                 if (hasWsNotification) {
@@ -918,25 +991,31 @@ const WaiterDashboard: React.FC = () => {
               className={`font-bold cursor-pointer inline-block ${hasWsNotification ? 'drop-shadow-md text-yellow-300' : ''} ${isMaestro ? 'maestro-text text-lg tracking-wide' : 'text-lg text-white'}`}
               title={hasWsNotification ? (lastWsNotification || 'Nuevas notificaciones - Clic para limpiar') : ''}
             >
-              {isMaestro ? `⭐ Consagrado` : 'Mesero'}
+              {isMaestro ? (
+                <span className="inline-flex items-center gap-1">
+                  <MdStars aria-hidden="true" focusable="false" className="text-amber-300" />
+                  Consagrado
+                </span>
+              ) : 'Mesero'}
             </h1>
           </div>
-          <div className="flex gap-2 items-center z-10">
-            <button 
+          <div className="z-10 flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
               onClick={() => {
                 swiperRef.current?.slideTo(4);
                 setHasWsNotification(false);
               }}
-              className="relative w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors shadow-sm"
+              aria-label="Notificaciones de transferencias"
+              className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               title="Notificaciones de Transferencias"
             >
               {hasWsNotification ? (
                 <>
-                  <MdNotificationsActive className="text-yellow-300 text-xl animate-pulse" />
-                  <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-indigo-600"></span>
+                  <MdNotificationsActive aria-hidden="true" focusable="false" className="animate-pulse text-xl text-yellow-300" />
+                  <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-red-500" />
                 </>
               ) : (
-                <MdNotificationsNone className="text-white text-xl" />
+                <MdNotificationsNone aria-hidden="true" focusable="false" className="text-xl" />
               )}
             </button>
 
@@ -944,10 +1023,11 @@ const WaiterDashboard: React.FC = () => {
             {(user?.role === 'mesero' || user?.role === 'cajero') && (
               <button 
                 onClick={() => setShowPanicModal(true)}
-                className="w-9 h-9 bg-red-500/80 rounded-full flex items-center justify-center hover:bg-red-600 transition-colors shadow-sm text-white border border-red-300"
+                aria-label="Reportar producto agotado"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-red-200 bg-red-500/90 text-white shadow-sm transition-colors hover:bg-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                 title="Reportar Agotado"
               >
-                🚨
+                <MdWarning aria-hidden="true" focusable="false" className="text-xl" />
               </button>
             )}
             
@@ -955,16 +1035,35 @@ const WaiterDashboard: React.FC = () => {
             <div className="relative">
               <button 
                 onClick={() => setShowToolsMenu(!showToolsMenu)}
-                className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition-colors shadow-sm text-white"
+                data-tools-menu-trigger="true"
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/30 text-white shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  showToolsMenu ? 'bg-white/30' : 'bg-white/15 hover:bg-white/25'
+                }`}
                 title="Herramientas"
+                aria-label="Herramientas"
+                aria-expanded={showToolsMenu}
               >
-                🛠️
+                <MdBuild aria-hidden="true" focusable="false" className="text-xl" />
               </button>
               
               {showToolsMenu && (
                 <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl overflow-hidden z-50 border border-gray-100 animate-fade-in">
                   <div className="py-1">
-                    <button 
+                    <button
+                      onClick={() => {
+                        setShowToolsMenu(false);
+                        setIsOrderTabsModalOpen(true);
+                      }}
+                      className="w-full text-left px-4 py-3 hover:bg-emerald-50 text-gray-700 font-medium flex items-center gap-3 transition-colors"
+                    >
+                      <MdReceiptLong className="text-emerald-700 text-lg" aria-hidden="true" />
+                      Comandas
+                      <span className="ml-auto rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+                        {tabs.length}
+                      </span>
+                    </button>
+
+                    <button
                       onClick={() => {
                         setShowQRModal(true);
                         setShowToolsMenu(false);
@@ -976,22 +1075,13 @@ const WaiterDashboard: React.FC = () => {
                     
                     <button
                       onClick={() => {
-                        swiperRef.current?.slideTo(3);
-                        setShowToolsMenu(false);
-                      }}
-                      className="w-full text-left px-4 py-3 hover:bg-indigo-50 text-gray-700 font-medium flex items-center gap-3 transition-colors border-t border-gray-50"
-                    >
-                      <span className="text-lg">💰</span> Pagos / Hoy
-                    </button>
-                    
-                    <button
-                      onClick={() => {
                         setIsColleagueModalOpen(true);
                         setShowToolsMenu(false);
                       }}
                       className="w-full text-left px-4 py-3 hover:bg-violet-50 text-gray-700 font-medium flex items-center gap-3 transition-colors border-t border-gray-50"
                     >
-                      <span className="text-lg">🤝</span> Cobrar a Compañeros
+                      <MdGroup aria-hidden="true" focusable="false" className="text-lg text-violet-700" />
+                      Cobrar a Compañeros
                     </button>
 
                     <button
@@ -1001,7 +1091,8 @@ const WaiterDashboard: React.FC = () => {
                       }}
                       className="w-full text-left px-4 py-3 hover:bg-amber-50 text-amber-700 font-medium flex items-center gap-3 transition-colors border-t border-gray-50"
                     >
-                      <span className="text-lg">📦</span> Registrar mercancía
+                      <MdInventory aria-hidden="true" focusable="false" className="text-lg text-amber-700" />
+                      Registrar mercancía
                     </button>
 
                     {user?.role === 'cajero' && (
@@ -1009,7 +1100,8 @@ const WaiterDashboard: React.FC = () => {
                         onClick={() => navigate('/dashboard')}
                         className="w-full text-left px-4 py-3 hover:bg-amber-50 text-amber-700 font-bold flex items-center gap-3 transition-colors border-t border-gray-50"
                       >
-                        <span className="text-lg">🔙</span> Volver al Cajero
+                        <MdArrowBack aria-hidden="true" focusable="false" className="text-lg" />
+                        Volver al Cajero
                       </button>
                     )}
                   </div>
@@ -1020,55 +1112,6 @@ const WaiterDashboard: React.FC = () => {
             <WaiterProfileMenu />
           </div>
         </header>
-
-        {/* --- TABS BAR --- */}
-        <div className="bg-white px-2 py-2 flex gap-2 overflow-x-auto shadow-sm z-10 border-b border-gray-200 hide-scrollbar scroll-smooth">
-          {tabs.map((tab) => (
-            <div
-              key={tab.id}
-              className={`flex-shrink-0 flex items-center rounded-full text-sm font-bold transition-colors border ${
-                activeTabId === tab.id 
-                  ? 'bg-indigo-600 text-white border-indigo-700 shadow-md' 
-                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-              }`}
-            >
-              <button
-                onClick={() => setActiveTabId(tab.id)}
-                className="pl-3 pr-2 py-1.5 flex items-center"
-              >
-                {tab.name}
-                {tab.cart.length > 0 && (
-                  <span className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full ${activeTabId === tab.id ? 'bg-indigo-400' : 'bg-indigo-100 text-indigo-700'}`}>
-                    {tab.cart.length}
-                  </span>
-                )}
-              </button>
-              {tabs.length > 1 && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeTab(tab.id);
-                  }}
-                  className={`pr-3 pl-1 py-1.5 opacity-60 hover:opacity-100 transition-opacity ${activeTabId === tab.id ? 'text-white' : 'text-gray-500'}`}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          ))}
-          <button
-            onClick={() => {
-              const newId = Date.now().toString();
-              setTabs([...tabs, { id: newId, name: `Comanda ${tabs.length + 1}`, cart: [], tableId: '', orderType: 'mesa' }]);
-              setActiveTabId(newId);
-              // Ensure swiper goes to menu when opening new tab
-              swiperRef.current?.slideTo(1);
-            }}
-            className="flex-shrink-0 px-4 py-1.5 rounded-full text-sm font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors flex items-center gap-1"
-          >
-            <span>+</span> Nueva
-          </button>
-        </div>
 
         {/* Cierra dropdown si se hace clic afuera (hack rápido cubriendo el resto) */}
         {showToolsMenu && (
@@ -1090,13 +1133,13 @@ const WaiterDashboard: React.FC = () => {
         )}
 
         {/* Swiper Container */}
-        <div className="flex-grow overflow-hidden">
+        <div className="min-h-0 min-w-0 flex-grow overflow-hidden">
           <Swiper
             onSwiper={(swiper) => (swiperRef.current = swiper)}
             onSlideChange={(swiper) => setActiveSlide(swiper.activeIndex)}
             spaceBetween={0}
             slidesPerView={1}
-            className="h-full w-full"
+            className="h-full w-full min-w-0 overflow-hidden"
             speed={400}
             resistanceRatio={0.85}
             allowTouchMove={true}
@@ -1108,30 +1151,30 @@ const WaiterDashboard: React.FC = () => {
             nested={false}
           >
             {/* Slide 1: Selector de Mesas */}
-            <SwiperSlide>
+            <SwiperSlide className="min-w-0">
               <TablesSlide
                 selectedTableId={tableId}
                 orderType={orderType}
                 onSelectTable={handleSelectTable}
                 onOrderTypeChange={handleOrderTypeChange}
-                onRequestChangeSlide={handleTableSelectedAndNavigate}
+                onRequestDeliveryInfo={handleRequestDeliveryInfo}
               />
             </SwiperSlide>
 
             {/* Slide 2: Menú */}
-            <SwiperSlide>
+            <SwiperSlide className="min-w-0">
               <MenuSlide
                 selectedTableId={tableId}
                 tableNumber={selectedTable?.table_number}
                 orderType={orderType}
                 onAddToCart={handleAddToCart}
-                onNavigateBack={handleNavigateToTables}
               />
             </SwiperSlide>
 
             {/* Slide 3: Carrito/Comanda */}
-            <SwiperSlide>
+            <SwiperSlide className="min-w-0">
               <CartSlide
+                key={activeTabId}
                 cart={cart}
                 tableId={tableId}
                 tables={tables}
@@ -1139,19 +1182,17 @@ const WaiterDashboard: React.FC = () => {
                 onTableChange={setTableId}
                 onCartAction={handleCartAction}
                 onSendOrderWithoutCharge={(notes) => handleSendOrder(notes, 'send')}
-                onChargeAndSendOrder={(notes) => handleSendOrder(notes, 'charge')}
                 onEditItem={handleEditCartItem}
                 onUpdateItemPrice={handleUpdateItemPrice}
                 onIncrementQuantity={handleIncrementQuantity}
                 onDecrementQuantity={handleDecrementQuantity}
                 onToggleTakeout={handleToggleTakeout}
                 onNavigateToMenu={handleNavigateToMenu}
-                onNavigateBack={handleNavigateToMenu}
               />
             </SwiperSlide>
 
             {/* Slide 4: Pagos */}
-            <SwiperSlide>
+            <SwiperSlide className="min-w-0">
               <PaymentsSlide
                 onViewOrderDetails={(orderId) => setViewingOrderId(orderId)}
                 onCheckout={(orderId, total, tableNumber) => handleCheckout(orderId, total, tableNumber)}
@@ -1161,7 +1202,7 @@ const WaiterDashboard: React.FC = () => {
             </SwiperSlide>
 
             {/* Slide 5: Notificaciones (Transferencias) */}
-            <SwiperSlide>
+            <SwiperSlide className="min-w-0">
               <TransfersSlide 
                 isOpen={true} 
                 onClose={() => swiperRef.current?.slideTo(0)} 
@@ -1171,52 +1212,30 @@ const WaiterDashboard: React.FC = () => {
           </Swiper>
         </div>
 
-        {/* Footer / Navigation Dots - Compacto */}
-        <footer className="bg-white shadow-md px-4 py-2 border-t-2 border-indigo-100">
-          <div className="flex justify-center items-center gap-2 mb-1">
-            <button
-              onClick={() => swiperRef.current?.slideTo(0)}
-              className={`w-2 h-2 rounded-full transition-all ${
-                activeSlide === 0 ? 'bg-indigo-600 w-8' : 'bg-gray-300'
-              }`}
-              aria-label="Ir a Mesas"
-            />
-            <button
-              onClick={() => swiperRef.current?.slideTo(1)}
-              className={`w-2 h-2 rounded-full transition-all ${
-                activeSlide === 1 ? 'bg-indigo-600 w-8' : 'bg-gray-300'
-              }`}
-              aria-label="Ir a Menú"
-            />
-            <button
-              onClick={() => swiperRef.current?.slideTo(2)}
-              className={`w-2 h-2 rounded-full transition-all ${
-                activeSlide === 2 ? 'bg-indigo-600 w-8' : 'bg-gray-300'
-              }`}
-              aria-label="Ir a Comanda"
-            />
-            <button
-              onClick={() => swiperRef.current?.slideTo(3)}
-              className={`w-2 h-2 rounded-full transition-all ${
-                activeSlide === 3 ? 'bg-indigo-600 w-8' : 'bg-gray-300'
-              }`}
-              aria-label="Ir a Pagos"
-            />
-            <button
-              onClick={() => swiperRef.current?.slideTo(4)}
-              className={`w-2 h-2 rounded-full transition-all ${
-                activeSlide === 4 ? 'bg-indigo-600 w-8' : 'bg-gray-300'
-              }`}
-              aria-label="Ir a Transferencias"
-            />
-          </div>
-          <p className="text-center text-xs text-gray-600 font-medium">
-            {activeSlide === 0 && '📋 Paso 1: Selecciona una mesa'}
-            {activeSlide === 1 && '🍽️ Paso 2: Elige del menú'}
-            {activeSlide === 2 && '✅ Paso 3: Revisa y envía'}
-            {activeSlide === 3 && '💳 Gestión de Pagos'}
-            {activeSlide === 4 && '🔔 Notificaciones y Transferencias'}
-          </p>
+        {/* Navegación inferior entre las secciones del mesero */}
+        <footer className={`flex-shrink-0 border-t-2 ${waiterHeaderTone.border} bg-white px-1 pt-1.5 pb-[env(safe-area-inset-bottom)] shadow-md`}>
+          <nav aria-label="Secciones del mesero" className="grid grid-cols-5">
+            {WAITER_NAV_ITEMS.map(({ slide, label, icon: Icon, iconClass, activeClass, focusClass, dividerClass }) => {
+              const isActive = activeSlide === slide;
+              return (
+                <button
+                  key={slide}
+                  type="button"
+                  onClick={() => swiperRef.current?.slideTo(slide)}
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-label={slide === 4 ? 'Avisos y transferencias' : label}
+                  className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 border-r ${dividerClass} last:border-r-0 px-0.5 py-1 text-xs font-semibold transition-colors focus-visible:z-10 focus-visible:outline focus-visible:outline-2 ${focusClass} ${
+                    isActive
+                      ? activeClass
+                      : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
+                  }`}
+                >
+                  <Icon aria-hidden="true" focusable="false" className={`h-5 w-5 shrink-0 ${isActive ? '' : iconClass}`} />
+                  <span className="leading-none">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </footer>
       </div>
 
@@ -1281,7 +1300,7 @@ const WaiterDashboard: React.FC = () => {
       )}
       {showDeliveryModal && (
         <DeliveryInfoModal
-          onClose={() => setShowDeliveryModal(false)}
+          onClose={handleDeliveryInfoClose}
           onConfirm={handleDeliveryInfoConfirm}
         />
       )}
@@ -1318,6 +1337,16 @@ const WaiterDashboard: React.FC = () => {
       {/* QR Modal */}
       {showQRModal && (
         <QRModal onClose={() => setShowQRModal(false)} />
+      )}
+      {isOrderTabsModalOpen && (
+        <OrderTabsModal
+          tabs={orderTabSummaries}
+          activeTabId={activeTabId}
+          onClose={handleCloseOrderTabsModal}
+          onSelectTab={setActiveTabId}
+          onCreateTab={handleCreateTab}
+          onCloseTab={closeTab}
+        />
       )}
     </>
   );

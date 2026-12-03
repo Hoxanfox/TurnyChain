@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { logout, setActiveRole } from '../../auth/authSlice';
 import type { AppDispatch, RootState } from '../../../app/store';
 import type { UserRole } from '../../../types/auth';
+import { MdExpandLess, MdExpandMore } from 'react-icons/md';
 
 const WaiterProfileMenu: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -61,7 +62,9 @@ const WaiterProfileMenu: React.FC = () => {
       {/* Botón disparador */}
       <button
         onClick={() => setIsOpen(prev => !prev)}
-        className="flex items-center gap-2 bg-white/15 hover:bg-white/25 active:bg-white/30 text-white px-3 py-1.5 rounded-lg transition-all font-medium text-sm"
+        aria-label={`Perfil de ${user?.username || 'Mesero'}`}
+        aria-expanded={isOpen}
+        className="flex min-h-11 items-center gap-2 rounded-lg border border-white/25 bg-white/15 px-2.5 text-sm font-medium text-white transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white active:bg-white/30 sm:px-3"
       >
         <div className="w-7 h-7 rounded-full bg-indigo-300 text-indigo-900 flex items-center justify-center text-xs font-bold flex-shrink-0">
           {initials}
@@ -69,7 +72,9 @@ const WaiterProfileMenu: React.FC = () => {
         <span className="hidden sm:inline max-w-[90px] truncate">
           {user?.username || 'Mesero'}
         </span>
-        <span className="text-xs opacity-80">{isOpen ? '▲' : '▼'}</span>
+        {isOpen
+          ? <MdExpandLess aria-hidden="true" focusable="false" className="text-lg opacity-90" />
+          : <MdExpandMore aria-hidden="true" focusable="false" className="text-lg opacity-90" />}
       </button>
 
       {/* Panel desplegable */}

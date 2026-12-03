@@ -2,7 +2,7 @@
 // ARCHIVO 2: /src/features/waiter/components/CustomizeOrderItemModal.tsx (ACTUALIZADO)
 // =================================================================
 import React, { useMemo, useState } from 'react';
-import { formatMoney } from '../../../utils/formatUtils.ts';
+import { formatPrice, parsePriceInput } from '../../../utils/formatUtils.ts';
 import type { MenuItem, CartItem } from '../../../types/menu';
 import type { Accompaniment } from '../../../types/accompaniments';
 import type { Ingredient } from '../../../types/ingredients';
@@ -31,7 +31,9 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
   const [stockWarning, setStockWarning] = useState('');
   const [isImagePreviewOpen, setIsImagePreviewOpen] = useState(false);
   const menuItems = useSelector((state: RootState) => state.menu.items);
-  const [price, setPrice] = useState(item.price);
+  const [priceInput, setPriceInput] = useState(item.price === 0 ? '' : String(item.price));
+  const parsedPrice = parsePriceInput(priceInput);
+  const price = parsedPrice ?? 0;
   const [selectedAccompaniments, setSelectedAccompaniments] = useState<Accompaniment[]>(
     'selectedAccompaniments' in item && item.selectedAccompaniments
       ? item.selectedAccompaniments
@@ -74,6 +76,10 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
     );
   };
 
+  const handlePriceChange = (value: string) => {
+    setPriceInput(value);
+  };
+
   const finalPrice = useMemo(() => {
     const includedAccompanimentIds = item.accompaniments?.map(a => a.id) || [];
     const extraCost = selectedAccompaniments
@@ -83,6 +89,8 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
   }, [item, selectedAccompaniments, price, quantity]);
 
   const handleConfirmClick = () => {
+    if (parsedPrice === null) return;
+
     if (availableQuantity !== null && quantity > availableQuantity) {
       const message = `Solo quedan ${availableQuantity} unidades disponibles de ${item.name}.`;
       setStockWarning(message);
@@ -100,25 +108,32 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50 p-4">
-      <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-lg">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="min-w-0 text-xl font-bold">Personalizar: {item.name}</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="customize-item-title"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+          <h2 id="customize-item-title" className="min-w-0 text-lg font-bold text-slate-900">
+            Personalizar: {item.name}
+          </h2>
           {item.image_url && (
             <button
               type="button"
               onClick={() => setIsImagePreviewOpen(true)}
-              className="shrink-0 rounded-md border border-indigo-200 bg-indigo-50 p-0.5 shadow-sm transition hover:border-indigo-400 hover:bg-indigo-100"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 p-1 shadow-sm transition hover:border-indigo-400 hover:bg-indigo-100"
               aria-label={`Ver imagen de ${item.name}`}
             >
-              <img src={item.image_url} alt="" className="h-8 w-8 rounded object-cover" />
+              <img src={item.image_url} alt="" className="h-9 w-9 rounded object-cover" />
             </button>
           )}
         </div>
         
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             {/* NUEVO: Selector de Cantidad */}
-            <div className="bg-indigo-50 p-4 rounded-lg border-2 border-indigo-200">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Cantidad</label>
                 <div className="flex items-center justify-center gap-4">
                     <button
@@ -161,9 +176,35 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
                 )}
             </div>
 
-            <div>
-                <label htmlFor="price" className="block text-sm font-medium text-gray-700">Precio Base del Ítem</label>
-                <input type="number" id="price" step="0.01" value={price} onChange={(e) => setPrice(parseFloat(e.target.value))} className="mt-1 block w-full px-3 py-2 border rounded-md"/>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="price" className="block text-sm font-semibold text-slate-800">
+                      Precio base por unidad
+                    </label>
+                    <input
+                      type="text"
+                      id="price"
+                      inputMode="decimal"
+                      value={priceInput}
+                      onChange={(event) => handlePriceChange(event.target.value)}
+                      aria-invalid={parsedPrice === null}
+                      aria-describedby={parsedPrice === null ? 'price-input-error' : undefined}
+                      className="mt-2 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-base font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                    />
+                    {parsedPrice === null && (
+                      <p id="price-input-error" role="alert" className="mt-1 text-sm text-red-700">
+                        Ingresa un precio válido.
+                      </p>
+                    )}
+                  </div>
+                  <div className="w-40 shrink-0 rounded-lg bg-emerald-50 px-3 py-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-800">Vista previa</p>
+                    <p className="mt-0.5 text-lg font-bold text-emerald-900">
+                      {parsedPrice === null ? '—' : formatPrice(price)}
+                    </p>
+                  </div>
+                </div>
             </div>
             <div>
                 <h3 className="font-semibold text-sm text-gray-700 mb-2">Ingredientes:</h3>
@@ -238,16 +279,18 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
           </div>
         )}
 
-        <div className="mt-6 flex justify-between items-center">
-          <div className="text-left">
-            <p className="text-sm text-gray-600">
-              {formatMoney(finalPrice / quantity)} × {quantity} {quantity === 1 ? 'unidad' : 'unidades'}
+        <div className="flex shrink-0 flex-col gap-3 border-t border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs text-slate-600">
+              {formatPrice(finalPrice / quantity)} × {quantity} {quantity === 1 ? 'unidad' : 'unidades'}
             </p>
-            <span className="text-xl font-bold text-indigo-600">Total: {formatMoney(finalPrice)}</span>
+            <p className="mt-0.5 text-xl font-bold text-slate-900">
+              Total: <span className="text-emerald-800">{formatPrice(finalPrice)}</span>
+            </p>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-200 rounded-md hover:bg-gray-300">Cancelar</button>
-            <button type="button" onClick={handleConfirmClick} className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700">Añadir a la Orden</button>
+          <div className="flex gap-2 sm:shrink-0">
+            <button type="button" onClick={onClose} className="min-h-11 flex-1 rounded-lg bg-slate-200 px-4 py-2 font-semibold text-slate-800 transition-colors hover:bg-slate-300 sm:flex-none">Cancelar</button>
+            <button type="button" onClick={handleConfirmClick} disabled={parsedPrice === null} className="min-h-11 flex-1 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none">Añadir a la Orden</button>
           </div>
         </div>
       </div>

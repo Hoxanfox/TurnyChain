@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MdCheckCircle, MdCancel } from 'react-icons/md';
+import { MdAccessTime, MdCancel, MdCheckCircle, MdHistory, MdSwapHoriz } from 'react-icons/md';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../../app/store';
 import ClockPickerModal from './components/ClockPickerModal';
@@ -146,23 +146,28 @@ const TransfersSlide: React.FC<TransfersSlideProps> = ({ isOpen, wsMessage }) =>
   return (
     <div className="w-full h-full flex flex-col bg-slate-50 relative overflow-hidden">
       {/* Header Fijo */}
-      <div className="bg-indigo-900 text-white p-4 flex justify-between items-center shadow-md shrink-0">
-        <h2 className="text-lg font-bold">📲 Notificaciones BREB</h2>
+      <div className="bg-cyan-900 text-white p-4 flex justify-between items-center shadow-md shrink-0">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
+          <MdSwapHoriz aria-hidden="true" focusable="false" className="text-xl text-cyan-200" />
+          Notificaciones BREB
+        </h2>
       </div>
       
       {/* Selector Intuitivo de Horas */}
       <div className="bg-white px-4 py-3 border-b border-gray-200 flex gap-3 shrink-0 shadow-sm">
         <button 
           onClick={() => handleHourSelect('ALL')}
-          className={`flex-1 py-2 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 ${selectedHour === 'ALL' ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          className={`flex-1 py-2 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 ${selectedHour === 'ALL' ? 'bg-cyan-700 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
         >
-          <span>📜</span> Todas (Recientes)
+          <MdHistory aria-hidden="true" className="text-lg" />
+          Todas (Recientes)
         </button>
         <button 
           onClick={() => setIsClockModalOpen(true)}
-          className={`flex-1 py-2 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 ${selectedHour !== 'ALL' ? 'bg-violet-600 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+          className={`flex-1 py-2 rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 ${selectedHour !== 'ALL' ? 'bg-teal-700 text-white shadow-md' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
         >
-          <span>⌚</span> Filtrar por Hora
+          <MdAccessTime aria-hidden="true" className="text-lg" />
+          Filtrar por Hora
         </button>
       </div>
 
@@ -175,7 +180,7 @@ const TransfersSlide: React.FC<TransfersSlideProps> = ({ isOpen, wsMessage }) =>
       <div className="p-4 flex-1 overflow-y-auto bg-slate-50 pb-20">
         {loading && (
           <div className="flex justify-center items-center py-10">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-cyan-700"></div>
           </div>
         )}
         {!loading && transfers.length === 0 && (
@@ -194,13 +199,13 @@ const TransfersSlide: React.FC<TransfersSlideProps> = ({ isOpen, wsMessage }) =>
             <div key={fullKey} className="mb-6">
               <div className="sticky top-0 bg-slate-100 py-2 z-10">
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-indigo-400"></span>
+                  <span className="w-2 h-2 rounded-full bg-cyan-500"></span>
                   {label}
                 </h3>
               </div>
               <div className="space-y-3 mt-2">
                 {group.map(t => (
-                  <div key={t.id} className={`p-4 rounded-xl border transition-all ${t.is_used ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-white border-indigo-200 shadow-sm hover:shadow-md'}`}>
+                  <div key={t.id} className={`p-4 rounded-xl border transition-all ${t.is_used ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-white border-cyan-200 shadow-sm hover:shadow-md'}`}>
                     <div className="flex justify-between items-start mb-2">
                       <div>
                         <span className="font-black text-slate-800 text-lg block leading-tight">{formatMoney(t.amount)}</span>
@@ -214,7 +219,7 @@ const TransfersSlide: React.FC<TransfersSlideProps> = ({ isOpen, wsMessage }) =>
                     </div>
                     
                     <div className="flex justify-between items-center mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
-                      <span className="bg-indigo-50 text-indigo-700 font-semibold px-2 py-0.5 rounded">
+                      <span className="bg-cyan-50 text-cyan-800 font-semibold px-2 py-0.5 rounded">
                         {t.bank_name || 'Nequi'}
                       </span>
                       <span className="font-medium">

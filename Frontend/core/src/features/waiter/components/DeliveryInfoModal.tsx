@@ -1,8 +1,5 @@
-// =================================================================
-// ARCHIVO: /src/features/waiter/components/DeliveryInfoModal.tsx
-// Modal para capturar datos de entrega a domicilio
-// =================================================================
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { MdClose, MdLocationOn, MdPhone, MdNotes } from 'react-icons/md';
 
 interface DeliveryInfoModalProps {
@@ -22,24 +19,66 @@ const DeliveryInfoModal: React.FC<DeliveryInfoModalProps> = ({ onClose, onConfir
     address?: string;
     phone?: string;
   }>({});
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const addressRef = useRef<HTMLTextAreaElement>(null);
 
-  const validatePhone = (phoneNumber: string): boolean => {
-    // Validar que sea un número de teléfono colombiano (10 dígitos)
-    const phoneRegex = /^[0-9]{10}$/;
-    return phoneRegex.test(phoneNumber.replace(/\s/g, ''));
-  };
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    addressRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+
+      const focusableElements = dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+      );
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+
+      if (!firstElement || !lastElement) {
+        event.preventDefault();
+      } else if (event.shiftKey && document.activeElement === firstElement) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && document.activeElement === lastElement) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (!previousFocus?.isConnected) return;
+
+      const openerSlide = previousFocus.closest('.swiper-slide');
+      const activeSlide = document.querySelector<HTMLElement>('.swiper-slide-active');
+      if (!openerSlide || openerSlide === activeSlide) {
+        previousFocus.focus();
+      } else {
+        activeSlide?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+      }
+    };
+  }, [onClose]);
+
+  const validatePhone = (phoneNumber: string): boolean => /^[0-9]{10}$/.test(phoneNumber.replace(/\s/g, ''));
 
   const handleSubmit = () => {
     const newErrors: typeof errors = {};
 
-    // Validar dirección
     if (!address.trim()) {
       newErrors.address = 'La dirección es obligatoria';
     } else if (address.trim().length < 10) {
       newErrors.address = 'La dirección debe tener al menos 10 caracteres';
     }
 
-    // Validar teléfono
     if (!phone.trim()) {
       newErrors.phone = 'El teléfono es obligatorio';
     } else if (!validatePhone(phone)) {
@@ -51,7 +90,6 @@ const DeliveryInfoModal: React.FC<DeliveryInfoModalProps> = ({ onClose, onConfir
       return;
     }
 
-    // Todo válido, confirmar
     onConfirm({
       address: address.trim(),
       phone: phone.replace(/\s/g, ''),
@@ -59,146 +97,144 @@ const DeliveryInfoModal: React.FC<DeliveryInfoModalProps> = ({ onClose, onConfir
     });
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-
-        {/* HEADER */}
-        <div className="bg-gradient-to-r from-purple-900 to-purple-800 text-white p-5 flex justify-between items-center">
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delivery-info-title"
+        aria-describedby="delivery-info-description"
+        tabIndex={-1}
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="flex items-center justify-between bg-gradient-to-r from-purple-900 to-purple-800 p-5 text-white">
           <div>
-            <h2 className="text-xl font-bold flex items-center gap-2">
-              <span className="text-2xl">🏍️</span>
-              Datos de Entrega
+            <h2 id="delivery-info-title" className="flex items-center gap-2 text-xl font-bold">
+              <MdLocationOn aria-hidden="true" size={24} />
+              Datos de entrega
             </h2>
-            <p className="text-purple-200 text-sm">Domicilio</p>
+            <p id="delivery-info-description" className="mt-1 text-sm text-purple-200">
+              Completa los datos de contacto para continuar
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 bg-purple-800 rounded-full hover:bg-purple-700 transition-colors"
+            aria-label="Cerrar datos de entrega"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-purple-800 transition-colors hover:bg-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            <MdClose size={24} />
+            <MdClose aria-hidden="true" size={24} />
           </button>
         </div>
 
-        {/* BODY */}
-        <div className="p-6 overflow-y-auto flex-grow space-y-4">
-
-          {/* Dirección */}
+        <div className="flex-grow space-y-4 overflow-y-auto p-5 sm:p-6">
           <div>
-            <label htmlFor="address" className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
-              <MdLocationOn className="text-purple-600" size={20} />
-              Dirección de Entrega *
+            <label htmlFor="address" className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-800">
+              <MdLocationOn aria-hidden="true" className="text-purple-700" size={20} />
+              Dirección de entrega *
             </label>
             <textarea
+              ref={addressRef}
               id="address"
               value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setErrors(prev => ({ ...prev, address: undefined }));
+              onChange={event => {
+                setAddress(event.target.value);
+                setErrors(previous => ({ ...previous, address: undefined }));
               }}
               placeholder="Ej: Calle 123 #45-67, Apto 301, Torre B"
               rows={3}
-              className={`w-full px-4 py-3 border-2 rounded-xl focus:outline-none focus:ring-2 transition-all ${
+              aria-invalid={Boolean(errors.address)}
+              aria-describedby={errors.address ? 'address-error address-hint' : 'address-hint'}
+              className={`min-h-24 w-full rounded-xl border-2 px-4 py-3 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 errors.address
-                  ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                  : 'border-gray-300 focus:border-purple-500 focus:ring-purple-200'
+                  ? 'border-red-400 focus-visible:outline-red-600'
+                  : 'border-gray-300 focus-visible:outline-purple-700'
               }`}
             />
             {errors.address && (
-              <p className="mt-1 text-xs text-red-600 flex items-center gap-1">
-                <span>⚠️</span> {errors.address}
+              <p id="address-error" role="alert" className="mt-1 text-sm text-red-700">
+                {errors.address}
               </p>
             )}
-            <p className="mt-1 text-xs text-gray-500">
-              Incluye detalles como apartamento, torre, referencias
+            <p id="address-hint" className="mt-1 text-xs text-gray-600">
+              Incluye apartamento, torre y referencias.
             </p>
           </div>
 
-          {/* Teléfono */}
           <div>
-            <label htmlFor="phone" className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
-              <MdPhone className="text-purple-600" size={20} />
-              Teléfono de Contacto *
+            <label htmlFor="phone" className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-800">
+              <MdPhone aria-hidden="true" className="text-purple-700" size={20} />
+              Teléfono de contacto *
             </label>
             <input
               type="tel"
               id="phone"
               value={phone}
-              onChange={(e) => {
-                // Permitir solo números
-                const value = e.target.value.replace(/[^0-9]/g, '');
-                setPhone(value);
-                setErrors(prev => ({ ...prev, phone: undefined }));
+              onChange={event => {
+                setPhone(event.target.value.replace(/[^0-9]/g, ''));
+                setErrors(previous => ({ ...previous, phone: undefined }));
               }}
               placeholder="3001234567"
               maxLength={10}
-              className={`w-full px-4 py-3 border-2 rounded-xl focus:outline-none focus:ring-2 transition-all ${
+              aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? 'phone-error phone-hint' : 'phone-hint'}
+              className={`min-h-11 w-full rounded-xl border-2 px-4 py-3 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
                 errors.phone
-                  ? 'border-red-300 focus:border-red-500 focus:ring-red-200'
-                  : 'border-gray-300 focus:border-purple-500 focus:ring-purple-200'
+                  ? 'border-red-400 focus-visible:outline-red-600'
+                  : 'border-gray-300 focus-visible:outline-purple-700'
               }`}
             />
             {errors.phone && (
-              <p className="mt-1 text-xs text-red-600 flex items-center gap-1">
-                <span>⚠️</span> {errors.phone}
+              <p id="phone-error" role="alert" className="mt-1 text-sm text-red-700">
+                {errors.phone}
               </p>
             )}
-            <p className="mt-1 text-xs text-gray-500">
-              10 dígitos sin espacios
+            <p id="phone-hint" className="mt-1 text-xs text-gray-600">
+              10 dígitos sin espacios.
             </p>
           </div>
 
-          {/* Notas (Opcional) */}
           <div>
-            <label htmlFor="notes" className="flex items-center gap-2 text-sm font-semibold text-gray-700 mb-2">
-              <MdNotes className="text-purple-600" size={20} />
-              Notas Adicionales (Opcional)
+            <label htmlFor="notes" className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-800">
+              <MdNotes aria-hidden="true" className="text-purple-700" size={20} />
+              Notas adicionales (opcional)
             </label>
             <textarea
               id="notes"
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={event => setNotes(event.target.value)}
               placeholder="Ej: Llamar al llegar, portería cerrada después de las 8pm"
               rows={2}
-              className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-200 transition-all"
+              className="min-h-20 w-full rounded-xl border-2 border-gray-300 px-4 py-3 text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700"
             />
           </div>
 
-          {/* Información adicional */}
-          <div className="bg-purple-50 border-2 border-purple-200 rounded-xl p-4">
-            <p className="text-sm text-purple-800">
-              <strong className="flex items-center gap-2 mb-2">
-                <span className="text-lg">💡</span>
-                Recuerda:
-              </strong>
-            </p>
-            <ul className="text-xs text-purple-700 space-y-1 ml-6 list-disc">
-              <li>Verifica que la dirección esté completa</li>
-              <li>El teléfono debe estar disponible</li>
-              <li>Todos los items serán empacados</li>
-            </ul>
-          </div>
+          <p role="status" aria-live="polite" className="text-sm text-purple-900">
+            Todos los productos de domicilio se preparan empacados.
+          </p>
         </div>
 
-        {/* FOOTER */}
-        <div className="p-6 border-t bg-gray-50 flex gap-3">
+        <div className="flex gap-3 border-t border-gray-200 bg-gray-50 p-4 sm:p-5">
           <button
+            type="button"
             onClick={onClose}
-            className="flex-1 py-3 px-4 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition-colors"
+            className="min-h-11 flex-1 rounded-xl bg-gray-200 px-4 py-3 font-semibold text-gray-800 transition-colors hover:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700"
           >
             Cancelar
           </button>
           <button
+            type="button"
             onClick={handleSubmit}
-            className="flex-1 py-3 px-4 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-xl font-semibold hover:from-purple-700 hover:to-purple-800 transition-all shadow-lg hover:shadow-xl"
+            className="min-h-11 flex-1 rounded-xl bg-purple-700 px-4 py-3 font-semibold text-white transition-colors hover:bg-purple-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-800"
           >
             Continuar
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
 export default DeliveryInfoModal;
-
