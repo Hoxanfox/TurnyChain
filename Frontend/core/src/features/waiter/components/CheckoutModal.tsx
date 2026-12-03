@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdAdd, MdImage } from 'react-icons/md';
+import React, { useMemo, useState, useRef } from 'react';
+import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdAdd, MdImage, MdListAlt } from 'react-icons/md';
 import { FaQrcode } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../../app/store';
@@ -7,6 +7,10 @@ import { getOrderDetails, uploadSplitPayments, updateOrderStatus, searchBankTran
 import type { PaymentInput } from '../../shared/orders/api/ordersAPI.ts';
 import { compressImage, validateImageFile } from '../../../utils/imageUtils';
 import QRModal from './QRModal';
+import PaymentItemsSelectionModal, {
+  type ItemPaymentAllocation,
+  type PaymentItemOption,
+} from './PaymentItemsSelectionModal';
 
 interface CheckoutModalProps {
   orderId: string;
@@ -31,11 +35,16 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   // Estados
   const [showQR, setShowQR] = useState(false);
-  type LocalPaymentInput = PaymentInput & { transferToLink?: any };
+  type LocalPaymentInput = PaymentInput & {
+    transferToLink?: any;
+    itemAllocations?: ItemPaymentAllocation[];
+  };
   const [payments, setPayments] = useState<LocalPaymentInput[]>([]);
   const [paymentState, setPaymentState] = useState<PaymentState>('summary');
   const [currentMethod, setCurrentMethod] = useState<'efectivo' | 'transferencia'>('efectivo');
   const [currentAmount, setCurrentAmount] = useState<number | ''>('');
+  const [showItemSelection, setShowItemSelection] = useState(false);
+  const [pendingItemAllocations, setPendingItemAllocations] = useState<ItemPaymentAllocation[]>([]);
   const [currentProofImage, setCurrentProofImage] = useState<File | null>(null);
   const [currentPreviewUrl, setCurrentPreviewUrl] = useState<string | null>(null);
   const [tipAmount, setTipAmount] = useState<number | ''>('');
@@ -55,6 +64,25 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const targetOrderKey = targetOrderIds.join('|');
+  const paymentItems = useMemo<PaymentItemOption[]>(
+    () => readbackOrders.flatMap((order, orderIndex) =>
+      (order.items || []).map((item, itemIndex) => ({
+        key: `${order.id}:${itemIndex}`,
+        orderId: order.id,
+        orderLabel: readbackOrders.length > 1
+          ? `Comanda ${orderIndex + 1} · Mesa ${order.table_number}`
+          : `Mesa ${order.table_number}`,
+        name: item.menu_item_name,
+        quantity: item.quantity,
+        total: item.quantity * item.price_at_order,
+      }))
+    ),
+    [readbackOrders]
+  );
+  const previousItemAllocations = useMemo(
+    () => payments.flatMap((payment) => payment.itemAllocations || []),
+    [payments]
+  );
 
   React.useEffect(() => {
     let cancelled = false;
@@ -179,6 +207,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setPaymentState('adding_payment');
     setCurrentMethod(method);
     setCurrentAmount(remaining > 0 ? remaining : '');
+    setPendingItemAllocations([]);
+    setShowItemSelection(false);
     setCurrentProofImage(null);
     setCurrentPreviewUrl(null);
     setSelectedTransferForCurrentPayment(null);
@@ -233,6 +263,22 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
   };
 
+  const handleApplyItemAllocations = (allocations: ItemPaymentAllocation[]) => {
+    const amount = allocations.reduce((total, allocation) => total + allocation.amount, 0);
+    if (amount <= 0 || amount > remaining) {
+      setError('El total de los ítems seleccionados no es válido para el saldo restante.');
+      return;
+    }
+
+    setPendingItemAllocations(allocations);
+    setCurrentAmount(amount);
+    setShowItemSelection(false);
+    setError(null);
+    if (currentMethod === 'transferencia') {
+      searchMatchingTransfers(amount);
+    }
+  };
+
   const handleLinkBrebTransfer = (t: any) => {
     setSelectedTransferForCurrentPayment(t);
   };
@@ -243,6 +289,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const handleCancelAdding = () => {
     setPaymentState('summary');
+    setPendingItemAllocations([]);
+    setShowItemSelection(false);
     if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
   };
 
@@ -302,13 +350,21 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setError('Adjunta la foto del comprobante de transferencia');
       return;
     }
+    const selectedItemsTotal = pendingItemAllocations.reduce((total, allocation) => total + allocation.amount, 0);
+    if (pendingItemAllocations.length > 0 && Math.abs(selectedItemsTotal - amt) > 0.01) {
+      setError('El monto debe coincidir con la suma de los ítems seleccionados.');
+      return;
+    }
 
-    setPayments([...payments, { 
+    setPayments((current) => [...current, {
       method: currentMethod, 
       amount: amt, 
       file: currentProofImage,
-      transferToLink: selectedTransferForCurrentPayment
+      transferToLink: selectedTransferForCurrentPayment,
+      itemAllocations: pendingItemAllocations,
     }]);
+    setPendingItemAllocations([]);
+    setShowItemSelection(false);
     setPaymentState('summary');
   };
 
@@ -614,14 +670,29 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
             <div className="p-6 space-y-4">
               <div>
-                <label className="block text-sm font-semibold text-gray-600 mb-1">Monto a pagar</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="checkout-payment-amount" className="block text-sm font-semibold text-gray-600">
+                    Monto a pagar
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowItemSelection(true)}
+                    disabled={paymentItems.length === 0 || isSubmitting}
+                    aria-label="Abrir lista de ítems para calcular el monto"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <MdListAlt aria-hidden="true" focusable="false" className="text-xl" />
+                  </button>
+                </div>
                 <div className="relative">
                   <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-bold">$</span>
                   <input
+                    id="checkout-payment-amount"
                     type="number"
                     value={currentAmount}
                     onChange={(e) => {
                       const val = e.target.value === '' ? '' : Number(e.target.value);
+                      setPendingItemAllocations([]);
                       setCurrentAmount(val);
                       if (currentMethod === 'transferencia' && typeof val === 'number') {
                         searchMatchingTransfers(val);
@@ -631,9 +702,17 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     className="w-full pl-8 pr-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-xl font-bold text-gray-800 focus:outline-none focus:border-indigo-500 transition-colors"
                   />
                 </div>
+                {pendingItemAllocations.length > 0 && (
+                  <p className="mt-1 text-xs font-medium text-amber-800">
+                    Monto calculado con {pendingItemAllocations.length} ítems. Si lo editas, se quitará esa selección visual.
+                  </p>
+                )}
                 <div className="mt-2 text-right">
                   <button 
-                    onClick={() => setCurrentAmount(remaining)}
+                    onClick={() => {
+                      setCurrentAmount(remaining);
+                      setPendingItemAllocations([]);
+                    }}
                     className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded hover:bg-indigo-100"
                   >
                     Pagar Restante ({formatMoney(remaining)})
@@ -799,6 +878,17 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
         )}
       </div>
       {showQR && <QRModal onClose={() => setShowQR(false)} />}
+      {showItemSelection && (
+        <PaymentItemsSelectionModal
+          items={paymentItems}
+          previousAllocations={previousItemAllocations}
+          pendingAllocations={pendingItemAllocations}
+          method={currentMethod}
+          remainingBalance={remaining}
+          onClose={() => setShowItemSelection(false)}
+          onApply={handleApplyItemAllocations}
+        />
+      )}
       
       {fullscreenImage && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setFullscreenImage(null)}>
