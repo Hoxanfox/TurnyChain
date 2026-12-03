@@ -1,8 +1,9 @@
 // =================================================================
 // ARCHIVO: /src/features/waiter/slides/PaymentsSlide.tsx
 // =================================================================
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { MdAttachMoney, MdClose, MdGridOn, MdRestaurantMenu } from 'react-icons/md';
 import { fetchActiveOrders, fetchMyOrders } from '../../shared/orders/api/ordersSlice.ts';
 import type { AppDispatch, RootState } from '../../../app/store';
 import type { Order } from '../../../types/orders';
@@ -14,14 +15,6 @@ interface PaymentsSlideProps {
   onCheckoutGroup?: (ordersInfo: { id: string, total: number }[], total: number, tableNumber: number) => void;
   onSelectParentOrder?: (order: Order) => void;
 }
-
-const FILTER_OPTIONS: Array<{ key: 'entregado' | 'por_verificar' | 'pagado' | 'cancelado' | 'all'; label: (counts: Record<string, number>) => string; activeClass: string }> = [
-  { key: 'entregado', label: (c) => `Por Cobrar (${c.entregado})`, activeClass: 'bg-green-600 text-white shadow-lg' },
-  { key: 'por_verificar', label: (c) => `En Verificación (${c.por_verificar})`, activeClass: 'bg-yellow-600 text-white shadow-lg' },
-  { key: 'pagado', label: (c) => `Pagadas (${c.pagado})`, activeClass: 'bg-blue-600 text-white shadow-lg' },
-  { key: 'cancelado', label: (c) => `❌ Canceladas (${c.cancelado})`, activeClass: 'bg-red-600 text-white shadow-lg' },
-  { key: 'all', label: () => 'Todas', activeClass: 'bg-indigo-600 text-white shadow-lg' },
-];
 
 const normalizeStatusForFilter = (status: string): 'entregado' | 'por_verificar' | 'pagado' | 'cancelado' | null => {
   if (status === 'entregado' || status === 'pendiente_aprobacion') return 'entregado';
@@ -67,13 +60,11 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
   const { myOrders, myOrdersStatus, activeOrders, status: activeOrdersStatus } = useSelector((state: RootState) => state.orders);
   const currentWaiterId = useSelector((state: RootState) => state.auth.user?.id);
   const [filterStatus, setFilterStatus] = useState<'entregado' | 'por_verificar' | 'pagado' | 'all' | 'cancelado'>('entregado');
-  const filterScrollRef = useRef<HTMLDivElement>(null);
-
-  const scrollFilters = (direction: 'left' | 'right') => {
-    if (filterScrollRef.current) {
-      filterScrollRef.current.scrollBy({ left: direction === 'left' ? -130 : 130, behavior: 'smooth' });
-    }
-  };
+  const [tableNumberFilter, setTableNumberFilter] = useState('');
+  const [minimumAmountFilter, setMinimumAmountFilter] = useState('');
+  const [maximumAmountFilter, setMaximumAmountFilter] = useState('');
+  const [itemNameFilter, setItemNameFilter] = useState('');
+  const [activeFilterPanel, setActiveFilterPanel] = useState<'table' | 'value' | 'item' | null>(null);
 
   useEffect(() => {
     if (myOrdersStatus === 'idle') {
@@ -284,6 +275,62 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
     });
   }, [myTodayOrders, orderById, filterStatus, childrenByParent]);
 
+  const availableTableNumbers = useMemo(
+    () => Array.from(new Set(rootOrders.map((order) => order.table_number))).sort((a, b) => a - b),
+    [rootOrders]
+  );
+
+  const isAmountRangeInvalid = minimumAmountFilter !== ''
+    && maximumAmountFilter !== ''
+    && Number(minimumAmountFilter) > Number(maximumAmountFilter);
+
+  const visibleRootOrders = useMemo(() => {
+    if (isAmountRangeInvalid) return [];
+
+    const minimumAmount = minimumAmountFilter === '' ? null : Number(minimumAmountFilter);
+    const maximumAmount = maximumAmountFilter === '' ? null : Number(maximumAmountFilter);
+    const normalizedItemFilter = itemNameFilter.trim().toLocaleLowerCase();
+
+    return rootOrders.filter((order) => {
+      if (tableNumberFilter && String(order.table_number) !== tableNumberFilter) return false;
+
+      const children = childrenByParent.get(order.id) || [];
+      const groupOrders = [order, ...children];
+      const groupTotal = groupOrders.reduce((total, groupOrder) => total + groupOrder.total, 0);
+
+      if (minimumAmount !== null && groupTotal < minimumAmount) return false;
+      if (maximumAmount !== null && groupTotal > maximumAmount) return false;
+      if (normalizedItemFilter && !groupOrders.some((groupOrder) =>
+        groupOrder.items?.some((item) => item.menu_item_name.toLocaleLowerCase().includes(normalizedItemFilter))
+      )) return false;
+
+      return true;
+    });
+  }, [
+    rootOrders,
+    tableNumberFilter,
+    minimumAmountFilter,
+    maximumAmountFilter,
+    itemNameFilter,
+    childrenByParent,
+    isAmountRangeInvalid,
+  ]);
+  const hasActivePaymentFilters = Boolean(
+    tableNumberFilter || minimumAmountFilter || maximumAmountFilter || itemNameFilter.trim()
+  );
+
+  const handleStatusFilterClick = (status: 'entregado' | 'por_verificar' | 'pagado' | 'cancelado') => {
+    setFilterStatus((current) => current === status ? 'all' : status);
+    setTableNumberFilter('');
+    setMinimumAmountFilter('');
+    setMaximumAmountFilter('');
+    setItemNameFilter('');
+  };
+
+  const toggleFilterPanel = (panel: 'table' | 'value' | 'item') => {
+    setActiveFilterPanel((current) => current === panel ? null : panel);
+  };
+
   const renderPaymentCard = (order: Order, isChild = false) => {
     const childCount = childCountMap.get(order.id) || 0;
     const isParentOrder = !order.parent_order_id;
@@ -298,7 +345,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
         className={`rounded-lg shadow-md overflow-hidden border-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.995] ${
           order.status === 'cancelado'
             ? 'border-red-300 hover:border-red-400'
-            : 'border-gray-200 hover:border-indigo-400'
+            : 'border-gray-200 hover:border-amber-400'
         } ${isChild ? 'border-dashed' : ''} ${isColleagueOrder ? 'bg-amber-50/70' : 'bg-white'}`}
       >
         {order.status === 'cancelado' && (
@@ -316,7 +363,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
             ? 'bg-gradient-to-r from-green-100 to-emerald-100'
             : isColleagueOrder
             ? 'bg-gradient-to-r from-amber-50 to-orange-50'
-            : 'bg-gradient-to-r from-indigo-50 to-blue-50'
+            : 'bg-gradient-to-r from-amber-50 to-orange-50'
         }`}>
           <div className="flex justify-between items-start">
             <div>
@@ -342,7 +389,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
                         e.stopPropagation();
                         onViewOrderDetails(order.parent_order_id as string);
                       }}
-                      className="px-2 py-0.5 rounded text-[11px] bg-indigo-100 text-indigo-800 font-semibold hover:bg-indigo-200 transition-colors"
+                      className="px-2 py-0.5 rounded text-[11px] bg-amber-100 text-amber-900 font-semibold hover:bg-amber-200 transition-colors"
                       title="Ver detalle de la comanda padre"
                     >
                       ↳ Adicional de {order.parent_order_id.substring(0, 8).toUpperCase()}
@@ -358,7 +405,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
             </div>
             <div className="text-right">
               {!isColleagueOrder && (
-                <p className="text-2xl font-bold text-indigo-600">{formatMoney(order.total)}</p>
+                <p className="text-2xl font-bold text-amber-800">{formatMoney(order.total)}</p>
               )}
               <div className="flex flex-col items-end gap-1">
                 <span className={`text-xs font-semibold px-2 py-1 rounded-full ${getStatusBadgeClass(order.status)}`}>
@@ -395,7 +442,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
           )}
           {/* Nota adicional si existe delivery_notes */}
           {order.delivery_notes && (
-            <div className="mb-2 text-xs text-indigo-700 font-bold">
+            <div className="mb-2 text-xs text-amber-800 font-bold">
               📝 Nota: {order.delivery_notes}
             </div>
           )}
@@ -490,92 +537,278 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
   };
 
   return (
-    <div className="h-full bg-gradient-to-br from-blue-50 to-indigo-50 flex flex-col overflow-hidden">
+    <div className="h-full bg-gradient-to-br from-amber-50 to-orange-50 flex flex-col overflow-hidden">
       {/* Header - Fijo */}
-      <div className="flex-shrink-0 bg-white shadow-md p-4 border-b-4 border-indigo-500">
-        <h2 className="text-2xl font-bold text-gray-800 mb-1">💳 Gestión de Pagos</h2>
-        <p className="text-sm text-gray-600">Órdenes de hoy pendientes de cobro</p>
-
+      <div className="flex-shrink-0 bg-white shadow-md p-4 border-b-4 border-amber-500">
         {/* Estadísticas rápidas */}
-        <div className="grid grid-cols-4 gap-2 mt-3">
-          <div className="bg-green-50 border border-green-200 rounded-lg p-2 text-center">
-            <p className="text-xs text-green-600 font-medium">Por Cobrar</p>
+        <div className="grid grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => handleStatusFilterClick('entregado')}
+            aria-pressed={filterStatus === 'entregado'}
+            aria-label={filterStatus === 'entregado'
+              ? `Quitar filtro de cobrar y mostrar todos los estados: ${counts.entregado}`
+              : `Filtrar comandas para cobrar: ${counts.entregado}`}
+            className={`min-h-16 w-full rounded-lg border border-green-200 bg-green-50 p-2 text-center transition-colors hover:border-green-400 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-700 ${
+              filterStatus === 'entregado' ? 'border-green-500 ring-2 ring-green-200' : ''
+            }`}
+          >
+            <p className="text-xs text-green-600 font-medium">Cobrar</p>
             <p className="text-xl font-bold text-green-700">{counts.entregado}</p>
-          </div>
-          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-2 text-center">
-            <p className="text-xs text-yellow-600 font-medium">En Verificación</p>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilterClick('por_verificar')}
+            aria-pressed={filterStatus === 'por_verificar'}
+            aria-label={filterStatus === 'por_verificar'
+              ? `Quitar filtro de verificación y mostrar todos los estados: ${counts.por_verificar}`
+              : `Filtrar comandas en verificación: ${counts.por_verificar}`}
+            className={`min-h-16 w-full rounded-lg border border-yellow-200 bg-yellow-50 p-2 text-center transition-colors hover:border-yellow-400 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-yellow-700 ${
+              filterStatus === 'por_verificar' ? 'border-yellow-500 ring-2 ring-yellow-200' : ''
+            }`}
+          >
+            <p className="text-xs text-yellow-600 font-medium">Verificación</p>
             <p className="text-xl font-bold text-yellow-700">{counts.por_verificar}</p>
-          </div>
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 text-center">
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilterClick('pagado')}
+            aria-pressed={filterStatus === 'pagado'}
+            aria-label={filterStatus === 'pagado'
+              ? `Quitar filtro de pagadas y mostrar todos los estados: ${counts.pagado}`
+              : `Filtrar comandas pagadas: ${counts.pagado}`}
+            className={`min-h-16 w-full rounded-lg border border-blue-200 bg-blue-50 p-2 text-center transition-colors hover:border-blue-400 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+              filterStatus === 'pagado' ? 'border-blue-500 ring-2 ring-blue-200' : ''
+            }`}
+          >
             <p className="text-xs text-blue-600 font-medium">Pagadas</p>
             <p className="text-xl font-bold text-blue-700">{counts.pagado}</p>
-          </div>
-          <div className="bg-red-50 border border-red-200 rounded-lg p-2 text-center">
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStatusFilterClick('cancelado')}
+            aria-pressed={filterStatus === 'cancelado'}
+            aria-label={filterStatus === 'cancelado'
+              ? `Quitar filtro de canceladas y mostrar todos los estados: ${counts.cancelado}`
+              : `Filtrar comandas canceladas: ${counts.cancelado}`}
+            className={`min-h-16 w-full rounded-lg border border-red-200 bg-red-50 p-2 text-center transition-colors hover:border-red-400 hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${
+              filterStatus === 'cancelado' ? 'border-red-500 ring-2 ring-red-200' : ''
+            }`}
+          >
             <p className="text-xs text-red-600 font-medium">Canceladas</p>
             <p className="text-xl font-bold text-red-700">{counts.cancelado}</p>
+          </button>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => toggleFilterPanel('table')}
+            aria-label="Filtrar por mesa"
+            aria-expanded={activeFilterPanel === 'table'}
+            aria-controls="payments-extra-filter-panel"
+            title="Filtrar por mesa"
+            className={`relative inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 lg:px-3 ${
+              activeFilterPanel === 'table' || tableNumberFilter
+                ? 'bg-amber-100 text-amber-900'
+                : 'text-amber-800 hover:bg-amber-50'
+            }`}
+          >
+            <MdGridOn aria-hidden="true" focusable="false" className="text-lg" />
+            <span className="hidden lg:inline">Mesa</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleFilterPanel('value')}
+            aria-label="Filtrar por valor"
+            aria-expanded={activeFilterPanel === 'value'}
+            aria-controls="payments-extra-filter-panel"
+            title="Filtrar por valor"
+            className={`relative inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 lg:px-3 ${
+              activeFilterPanel === 'value' || minimumAmountFilter || maximumAmountFilter
+                ? 'bg-amber-100 text-amber-900'
+                : 'text-amber-800 hover:bg-amber-50'
+            }`}
+          >
+            <MdAttachMoney aria-hidden="true" focusable="false" className="text-lg" />
+            <span className="hidden lg:inline">Valor</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleFilterPanel('item')}
+            aria-label="Filtrar por producto"
+            aria-expanded={activeFilterPanel === 'item'}
+            aria-controls="payments-extra-filter-panel"
+            title="Filtrar por producto"
+            className={`relative inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 lg:px-3 ${
+              activeFilterPanel === 'item' || itemNameFilter.trim()
+                ? 'bg-amber-100 text-amber-900'
+                : 'text-amber-800 hover:bg-amber-50'
+            }`}
+          >
+            <MdRestaurantMenu aria-hidden="true" focusable="false" className="text-lg" />
+            <span className="hidden lg:inline">Ítems</span>
+          </button>
+        </div>
+
+        {activeFilterPanel && (
+          <div
+            id="payments-extra-filter-panel"
+            className={`mt-2 flex w-full flex-wrap items-end gap-2 rounded-xl border border-amber-200 bg-amber-50/60 p-2 ${
+              activeFilterPanel === 'value' ? 'max-w-xl' : activeFilterPanel === 'item' ? 'max-w-md' : 'max-w-xs'
+            }`}
+          >
+            <p className="hidden basis-full text-xs font-semibold text-amber-900 lg:block">
+              {activeFilterPanel === 'table'
+                ? 'Mesa'
+                : activeFilterPanel === 'value'
+                  ? 'Rango de valor'
+                  : 'Producto'}
+            </p>
+            {activeFilterPanel === 'table' && (
+              <div className="min-w-40 flex-1">
+                <label htmlFor="payments-table-filter" className="sr-only lg:not-sr-only lg:mb-1 lg:block lg:text-xs lg:font-semibold lg:text-amber-900">
+                  Número de mesa
+                </label>
+                <select
+                  id="payments-table-filter"
+                  value={tableNumberFilter}
+                  onChange={(event) => setTableNumberFilter(event.target.value)}
+                  disabled={availableTableNumbers.length === 0}
+                  className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-gray-800 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:cursor-not-allowed disabled:bg-gray-100"
+                >
+                  <option value="">Todas las mesas</option>
+                  {availableTableNumbers.map((tableNumber) => (
+                    <option key={tableNumber} value={tableNumber}>
+                      Mesa {tableNumber}
+                    </option>
+                  ))}
+                </select>
+                {tableNumberFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setTableNumberFilter('')}
+                    aria-label="Limpiar filtro de mesa"
+                    title="Limpiar filtro de mesa"
+                    className="mt-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+                  >
+                    <MdClose aria-hidden="true" focusable="false" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeFilterPanel === 'value' && (
+              <>
+                <div className="min-w-32 flex-1">
+                  <label htmlFor="payments-minimum-amount" className="sr-only lg:not-sr-only lg:mb-1 lg:block lg:text-xs lg:font-semibold lg:text-amber-900">
+                    Valor mínimo
+                  </label>
+                  <input
+                    id="payments-minimum-amount"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={minimumAmountFilter}
+                    onChange={(event) => setMinimumAmountFilter(event.target.value)}
+                    placeholder="Desde"
+                    className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-gray-800 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  />
+                </div>
+                <div className="min-w-32 flex-1">
+                  <label htmlFor="payments-maximum-amount" className="sr-only lg:not-sr-only lg:mb-1 lg:block lg:text-xs lg:font-semibold lg:text-amber-900">
+                    Valor máximo
+                  </label>
+                  <input
+                    id="payments-maximum-amount"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={maximumAmountFilter}
+                    onChange={(event) => setMaximumAmountFilter(event.target.value)}
+                    placeholder="Hasta"
+                    className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 text-sm text-gray-800 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  />
+                </div>
+                {(minimumAmountFilter || maximumAmountFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMinimumAmountFilter('');
+                      setMaximumAmountFilter('');
+                    }}
+                    aria-label="Limpiar filtro por valor"
+                    title="Limpiar filtro por valor"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+                  >
+                    <MdClose aria-hidden="true" focusable="false" />
+                  </button>
+                )}
+                {isAmountRangeInvalid && (
+                  <p role="alert" className="basis-full text-sm font-medium text-red-700">
+                    El valor mínimo no puede superar el máximo.
+                  </p>
+                )}
+              </>
+            )}
+
+            {activeFilterPanel === 'item' && (
+              <div className="min-w-48 flex-1">
+                <label htmlFor="payments-item-filter" className="sr-only lg:not-sr-only lg:mb-1 lg:block lg:text-xs lg:font-semibold lg:text-amber-900">
+                  Buscar producto
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="payments-item-filter"
+                    type="search"
+                    value={itemNameFilter}
+                    onChange={(event) => setItemNameFilter(event.target.value)}
+                    placeholder="Nombre del producto"
+                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-sm text-gray-800 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-200"
+                  />
+                  {itemNameFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setItemNameFilter('')}
+                      aria-label="Limpiar filtro por producto"
+                      title="Limpiar filtro por producto"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700"
+                    >
+                      <MdClose aria-hidden="true" focusable="false" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
-
-      {/* Filtros - Fijo con navegación por botones (sin scroll táctil) */}
-      <div className="flex-shrink-0 bg-white shadow-sm px-2 py-3 flex items-center gap-1">
-        {/* Botón izquierda */}
-        <button
-          onClick={() => scrollFilters('left')}
-          className="flex-shrink-0 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 flex items-center justify-center text-base font-bold transition-all select-none"
-          aria-label="Desplazar filtros a la izquierda"
-        >
-          ‹
-        </button>
-
-        {/* Contenedor de filtros: overflow-hidden + sin touch scroll */}
-        <div
-          ref={filterScrollRef}
-          className="flex-1 flex gap-2 overflow-hidden"
-          style={{ touchAction: 'none', userSelect: 'none' }}
-        >
-          {FILTER_OPTIONS.map(opt => (
-            <button
-              key={opt.key}
-              onClick={() => setFilterStatus(opt.key)}
-              className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-all flex-shrink-0 ${
-                filterStatus === opt.key
-                  ? opt.activeClass
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {opt.label(counts)}
-            </button>
-          ))}
-        </div>
-
-        {/* Botón derecha */}
-        <button
-          onClick={() => scrollFilters('right')}
-          className="flex-shrink-0 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 flex items-center justify-center text-base font-bold transition-all select-none"
-          aria-label="Desplazar filtros a la derecha"
-        >
-          ›
-        </button>
+        )}
       </div>
 
       {/* Lista de órdenes - OPTIMIZADO PARA MÓVILES */}
       <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
         {myOrdersStatus === 'loading' && (
           <div className="text-center py-8">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-indigo-600 border-t-transparent"></div>
+            <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-amber-700 border-t-transparent"></div>
             <p className="mt-2 text-gray-600">Cargando órdenes...</p>
           </div>
         )}
 
-        {myOrdersStatus === 'succeeded' && rootOrders.length === 0 && (
+        {myOrdersStatus === 'succeeded' && visibleRootOrders.length === 0 && (
           <div className="text-center py-8">
             <div className="text-6xl mb-3">📭</div>
-            <p className="text-gray-600">No hay órdenes {filterStatus !== 'all' && `con estado "${filterStatus}"`}</p>
+            <p className="text-gray-600">
+              {hasActivePaymentFilters
+                ? 'No hay órdenes que coincidan con los filtros.'
+                : filterStatus === 'all'
+                  ? 'No hay órdenes.'
+                  : `No hay órdenes con estado "${filterStatus}".`}
+            </p>
           </div>
         )}
 
-        {rootOrders.map((parentOrder) => {
+        {visibleRootOrders.map((parentOrder) => {
           const children = childrenByParent.get(parentOrder.id) || [];
           const groupOrders = [parentOrder, ...children];
           const payableOrders = groupOrders.filter(
@@ -588,8 +821,8 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
           }
 
           return (
-            <div key={parentOrder.id} className="group bg-slate-100 border border-slate-300 rounded-xl p-2.5 space-y-2 transition-all duration-200 hover:shadow-lg hover:border-indigo-300">
-              <div className="px-1 flex items-center justify-between transition-colors duration-200 group-hover:text-indigo-900">
+            <div key={parentOrder.id} className="group bg-slate-100 border border-slate-300 rounded-xl p-2.5 space-y-2 transition-all duration-200 hover:shadow-lg hover:border-amber-300">
+              <div className="px-1 flex items-center justify-between transition-colors duration-200 group-hover:text-amber-900">
                 <p className="text-xs font-semibold text-slate-700">Grupo de comandas enlazadas</p>
                 <p className="text-xs font-bold text-slate-900">Total a cobrar: {formatMoney(payableGroupTotal)}</p>
               </div>
@@ -597,7 +830,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
               {onCheckoutGroup && payableOrders.length > 0 && (
                 <button
                   onClick={() => onCheckoutGroup(payableOrders.map(o => ({ id: o.id, total: o.total })), payableGroupTotal, parentOrder.table_number)}
-                  className="w-full py-2 px-3 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg hover:from-indigo-700 hover:to-indigo-800 transition-all font-bold text-sm shadow-md"
+                  className="w-full py-2 px-3 bg-gradient-to-r from-amber-700 to-amber-800 text-white rounded-lg hover:from-amber-800 hover:to-amber-900 transition-all font-bold text-sm shadow-md"
                 >
                   {payableOrders.length > 1 ? '💳 Cobro Global del Grupo' : '💳 Cobrar Comanda Pendiente del Grupo'}
                 </button>
@@ -608,7 +841,7 @@ const PaymentsSlide: React.FC<PaymentsSlideProps> = ({
               <div className="pl-4 border-l-2 border-slate-300 space-y-2">
                 {children.map((child) => (
                   <div key={child.id} className="relative transition-transform duration-200 hover:translate-x-1">
-                    <div className="absolute -left-4 top-7 w-4 border-t-2 border-slate-300 transition-colors duration-200 group-hover:border-indigo-300" />
+                    <div className="absolute -left-4 top-7 w-4 border-t-2 border-slate-300 transition-colors duration-200 group-hover:border-amber-300" />
                     {renderPaymentCard(child, true)}
                   </div>
                 ))}
