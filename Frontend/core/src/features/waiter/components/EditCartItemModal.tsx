@@ -6,7 +6,7 @@ import React, { useState, useMemo } from 'react';
 import type { CartItem } from '../../../types/menu';
 import type { Accompaniment } from '../../../types/accompaniments';
 import type { Ingredient } from '../../../types/ingredients';
-import { formatMoney } from '../../../utils/formatUtils.ts';
+import { formatPrice, parsePriceInput } from '../../../utils/formatUtils.ts';
 
 interface EditCartItemModalProps {
   item: CartItem;
@@ -15,7 +15,9 @@ interface EditCartItemModalProps {
 }
 
 const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, onClose }) => {
-  const [price, setPrice] = useState(item.price);
+  const [priceInput, setPriceInput] = useState(item.price === 0 ? '' : String(item.price));
+  const parsedPrice = parsePriceInput(priceInput);
+  const price = parsedPrice ?? 0;
   const [selectedAccompaniments, setSelectedAccompaniments] = useState<Accompaniment[]>(item.selectedAccompaniments || []);
   const [removedIngredients, setRemovedIngredients] = useState<Ingredient[]>(item.removedIngredients || []);
   const [notes, setNotes] = useState(item.notes || '');
@@ -36,6 +38,10 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
     );
   };
 
+  const handlePriceChange = (value: string) => {
+    setPriceInput(value);
+  };
+
   const finalPrice = useMemo(() => {
     const includedAccompanimentIds = item.accompaniments?.map(a => a.id) || [];
     const extraCost = selectedAccompaniments
@@ -45,6 +51,8 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
   }, [item, selectedAccompaniments, price]);
 
   const handleConfirmClick = () => {
+    if (parsedPrice === null) return;
+
     const updatedItem: CartItem = {
       ...item,
       price,
@@ -64,16 +72,27 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
 
         <div className="space-y-4">
           {/* Precio */}
-          <div>
-            <label htmlFor="edit-price" className="block text-sm font-medium text-gray-700">Precio Base del Ítem</label>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <label htmlFor="edit-price" className="block text-sm font-semibold text-slate-800">
+              Precio base por unidad
+            </label>
             <input
-              type="number"
+              type="text"
               id="edit-price"
-              step="0.01"
-              value={price}
-              onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
-              className="mt-1 block w-full px-3 py-2 border rounded-md"
+              inputMode="decimal"
+              value={priceInput}
+              onChange={(event) => handlePriceChange(event.target.value)}
+              aria-invalid={parsedPrice === null}
+              aria-describedby={parsedPrice === null ? 'edit-price-input-error' : undefined}
+              className="mt-2 block min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-base font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
             />
+            {parsedPrice === null ? (
+              <p id="edit-price-input-error" role="alert" className="mt-1 text-sm text-red-700">
+                Ingresa un precio válido.
+              </p>
+            ) : (
+              <p className="mt-2 text-lg font-bold text-emerald-800">{formatPrice(price)}</p>
+            )}
           </div>
 
           {/* Ingredientes */}
@@ -120,7 +139,7 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
                           : 'bg-gray-200 text-gray-600'
                       }`}
                     >
-                      {acc.name} {acc.price > 0 && `(+${formatMoney(acc.price)})`}
+                      {acc.name} {acc.price > 0 && `(+${formatPrice(acc.price)})`}
                     </button>
                   );
                 })}
@@ -146,7 +165,7 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
         <div className="mt-6 pt-4 border-t">
           <div className="flex justify-between items-center mb-4">
             <span className="text-lg font-semibold text-gray-700">Precio total del ítem:</span>
-            <span className="text-2xl font-bold text-green-600">{formatMoney(finalPrice)}</span>
+            <span className="text-2xl font-bold text-green-600">{formatPrice(finalPrice)}</span>
           </div>
           <div className="flex gap-2">
             <button
@@ -159,7 +178,8 @@ const EditCartItemModal: React.FC<EditCartItemModalProps> = ({ item, onConfirm, 
             <button
               type="button"
               onClick={handleConfirmClick}
-              className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors"
+              disabled={parsedPrice === null}
+              className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
               Guardar Cambios
             </button>

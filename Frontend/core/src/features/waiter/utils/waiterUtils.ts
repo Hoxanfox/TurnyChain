@@ -20,6 +20,36 @@ export interface CustomizationData {
   quantity: number; // NUEVO: cantidad seleccionada en el modal
 }
 
+export interface TableRange {
+  label: string;
+  tables: Table[];
+}
+
+export const getTableRanges = (tables: Table[]): TableRange[] => {
+  const realTables = tables
+    .filter(table => table.table_number < 9998)
+    .sort((a, b) => a.table_number - b.table_number);
+
+  if (realTables.length === 0) return [];
+
+  const ranges: TableRange[] = [];
+  const minTable = realTables[0].table_number;
+  const maxTable = realTables[realTables.length - 1].table_number;
+
+  for (let start = Math.floor(minTable / 10) * 10; start <= maxTable; start += 10) {
+    const end = start + 9;
+    const tablesInRange = realTables.filter(
+      table => table.table_number >= start && table.table_number <= end
+    );
+
+    if (tablesInRange.length > 0) {
+      ranges.push({ label: `${start}-${end}`, tables: tablesInRange });
+    }
+  }
+
+  return ranges;
+};
+
 /**
  * Crea un nuevo CartItem a partir de un MenuItem y sus datos de personalización
  */
