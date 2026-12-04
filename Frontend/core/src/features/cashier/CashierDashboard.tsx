@@ -379,6 +379,7 @@ const CashierDashboard: React.FC = () => {
       {isDesktop ? (
         <CashierDashboardDesktop
           {...commonProps}
+          activeOrders={activeOrders}
           selectedTable={cashierLogic.selectedTable}
           sortedSelectedOrders={cashierLogic.sortedSelectedOrders}
           onSelectTable={cashierLogic.setSelectedTable}

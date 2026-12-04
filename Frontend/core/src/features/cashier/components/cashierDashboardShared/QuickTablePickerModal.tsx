@@ -64,7 +64,7 @@ export const QuickTablePickerModal: React.FC<QuickTablePickerModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
-      <div className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl shadow-2xl border border-indigo-100 overflow-hidden">
+      <div className="bg-white w-full sm:max-w-3xl sm:rounded-2xl rounded-t-2xl shadow-2xl border border-indigo-100 max-h-[85vh] overflow-y-auto">
         <div className="bg-gradient-to-r from-indigo-600 to-blue-600 text-white p-4">
           <div className="flex items-center justify-between">
             <div>

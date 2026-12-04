@@ -175,7 +175,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   return (
     <>
       <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
-        <div className="bg-gradient-to-br from-purple-50 to-blue-50 w-full h-full sm:max-w-4xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
+        <div className="bg-gradient-to-br from-purple-50 to-blue-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
           {/* Header */}
           <div className="bg-gradient-to-r from-purple-600 to-blue-600 text-white p-4 shadow-lg">
             <div className="flex items-center justify-between mb-3">

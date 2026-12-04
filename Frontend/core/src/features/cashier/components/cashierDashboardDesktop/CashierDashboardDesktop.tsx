@@ -28,6 +28,7 @@ import { CashRegisterModal } from '../cashierDashboardMobile/components/cashRegi
 import { LayoutEditorModal } from '../layoutEditor/LayoutEditorModal';
 import { CashierDesktopSidebar } from './CashierDesktopSidebar';
 import { CashierDesktopTopBar } from './CashierDesktopTopBar';
+import { ComandasFeedPanel } from './ComandasFeedPanel';
 
 interface CashierDashboardDesktopProps {
   // Estado
@@ -44,6 +45,7 @@ interface CashierDashboardDesktopProps {
   statistics: CashierStatistics;
   ordersByTable: Record<number, Order[]>;
   sortedSelectedOrders: Order[];
+  activeOrders?: Order[];
   pendingVerificationCount: number;
   pendingBlockchainCount: number;
   isLoading: boolean;
@@ -94,6 +96,7 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
   selectedTable,
   statistics,
   ordersByTable,
+  activeOrders,
   pendingVerificationCount,
   pendingBlockchainCount,
   notification,
@@ -142,20 +145,36 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
 
   const isPorCobrarStatus = (status: string) => status === 'entregado' || status === 'pendiente_aprobacion';
 
-  // Datos derivados de las órdenes
+  // Datos derivados de las órdenes filtradas (panel de comandas)
   const allOrders = Object.values(ordersByTable).flat();
+
+  // Órdenes reales (sin filtrar): el mapa siempre muestra el estado verdadero de cada mesa
+  const mapOrders = activeOrders ?? allOrders;
+  const mapUrgent = mapOrders.filter((o) => o.status === 'por_verificar');
+  const mapDelivered = mapOrders.filter((o) => isPorCobrarStatus(o.status));
+  const mapPaid = mapOrders.filter((o) => o.status === 'pagado');
+
   const cashPayments = allOrders.filter((o) => o.status === 'pagado' && getOrderPaymentCategory(o) === 'efectivo').length;
   const transferPayments = allOrders.filter((o) => o.status === 'pagado' && getOrderPaymentCategory(o) === 'transferencia').length;
   const mixedPayments = allOrders.filter((o) => o.status === 'pagado' && getOrderPaymentCategory(o) === 'mixto').length;
-  const urgentOrders = allOrders.filter((o) => o.status === 'por_verificar');
-  const deliveredOrders = allOrders.filter((o) => isPorCobrarStatus(o.status));
   const paidOrders = allOrders.filter((o) => o.status === 'pagado');
-  const tableNumbers = useMemo(() => Object.keys(ordersByTable).map(Number).sort((a, b) => a - b), [ordersByTable]);
+  const tableNumbers = useMemo(
+    () => Array.from(new Set(mapOrders.map((o) => o.table_number))).sort((a, b) => a - b),
+    [mapOrders]
+  );
 
   // Buckets de mesas por estado (para el mapa)
-  const porVerificarTables = Array.from(new Set(urgentOrders.map((o) => o.table_number)));
-  const porCobrarTables = Array.from(new Set(deliveredOrders.map((o) => o.table_number)));
-  const pagadasTables = Array.from(new Set(paidOrders.map((o) => o.table_number)));
+  const porVerificarTables = Array.from(new Set(mapUrgent.map((o) => o.table_number)));
+  const porCobrarTables = Array.from(new Set(mapDelivered.map((o) => o.table_number)));
+  const pagadasTables = Array.from(new Set(mapPaid.map((o) => o.table_number)));
+
+  // Contadores globales (para los botones de estado)
+  const panelCounts = {
+    todas: mapOrders.length,
+    porVerificar: mapUrgent.length,
+    porCobrar: mapDelivered.length,
+    pagadas: mapPaid.length,
+  };
 
   const waiterOptions = useMemo(() => {
     const waiterMap = new Map<string, { ordersCount: number; tables: Set<number> }>();
@@ -259,31 +278,45 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
 
         <CashierDesktopTopBar
           onToggleSidebar={() => setIsSidebarOpen(true)}
-          porVerificarCount={urgentOrders.length}
-          porCobrarCount={deliveredOrders.length}
-          pagadasCount={paidOrders.length}
+          porVerificarCount={panelCounts.porVerificar}
+          porCobrarCount={panelCounts.porCobrar}
+          pagadasCount={panelCounts.pagadas}
           filterStatus={filterStatus}
           showStats={showStats}
           activeFiltersCount={activeFiltersCount}
           hasWsNotification={hasWsNotification}
-          onQuickFilter={(status) => onFilterStatusChange(status)}
+          onQuickFilter={(status) => onFilterStatusChange(filterStatus === status ? 'all' : status)}
           onToggleStats={onToggleStats}
           onOpenPrintMonitor={() => setIsPrintQueueOpen(true)}
           onOpenBrebPanel={() => onOpenBrebPanel && onOpenBrebPanel()}
           onClearFilters={onClearFilters}
         />
 
-        {/* Área de trabajo: mapa de mesas a todo el espacio */}
-        <main className="flex-1 min-h-0 p-4 flex flex-col">
-          <TableMapOverviewCard
-            tableNumbers={tableNumbers}
-            porCobrarTables={porCobrarTables}
-            pagadasTables={pagadasTables}
-            porVerificarTables={porVerificarTables}
+        {/* Área de trabajo: mapa de mesas + panel de comandas */}
+        <main className="flex-1 min-h-0 p-4 flex gap-4">
+          <div className="flex-1 min-w-0 flex flex-col">
+            <TableMapOverviewCard
+              tableNumbers={tableNumbers}
+              porCobrarTables={porCobrarTables}
+              pagadasTables={pagadasTables}
+              porVerificarTables={porVerificarTables}
+              onSelectTable={handleDesktopTableSelect}
+              onOpenPagination={() => setIsPaginationModalOpen(true)}
+              onOpenSearchId={() => setIsOrderSearchModalOpen(true)}
+              onOpenSearchWaiter={() => setIsWaiterPickerOpen(true)}
+            />
+          </div>
+
+          <ComandasFeedPanel
+            orders={allOrders}
+            counts={panelCounts}
+            filterStatus={filterStatus}
+            onFilterStatusChange={onFilterStatusChange}
             onSelectTable={handleDesktopTableSelect}
-            onOpenPagination={() => setIsPaginationModalOpen(true)}
-            onOpenSearchId={() => setIsOrderSearchModalOpen(true)}
-            onOpenSearchWaiter={() => setIsWaiterPickerOpen(true)}
+            onViewDetail={(orderId) => setSelectedOrderIdForDetail(orderId)}
+            onOpenCheckout={onOpenCheckout}
+            onConfirmPayment={onConfirmPayment}
+            onRejectPayment={onRejectPayment}
           />
         </main>
       </div>
