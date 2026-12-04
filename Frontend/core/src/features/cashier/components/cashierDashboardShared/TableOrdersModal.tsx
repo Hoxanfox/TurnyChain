@@ -323,14 +323,19 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                     {group.isLinkedGroup ? (
                       <div className="space-y-3">
                         {group.members.map((member, memberIndex) => {
+                          const isChild = !!member.parent_order_id;
                           return (
-                            <div key={member.id}>
-                              <div className="mb-1.5">
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                  {memberIndex === 0 ? 'Comanda padre' : `Comanda hija ${memberIndex}`}
-                                </span>
-                              </div>
-                              <OrderGridView
+                            <div key={member.id} className={`relative ${isChild ? 'ml-5' : ''}`}>
+                              {isChild && (
+                                <div className="absolute -left-4 top-3 bottom-3 w-0.5 rounded-full bg-violet-300" />
+                              )}
+                              <div className={`rounded-2xl border p-2 ${isChild ? 'bg-violet-50/60 border-violet-200' : 'bg-indigo-50/60 border-indigo-200'}`}>
+                                <div className="mb-1.5">
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${isChild ? 'bg-violet-100 text-violet-700 border border-violet-300' : 'bg-indigo-100 text-indigo-700 border border-indigo-300'}`}>
+                                    {isChild ? `🔗 Comanda hija ${memberIndex}` : '👑 Comanda padre'}
+                                  </span>
+                                </div>
+                                <OrderGridView
                                   orders={[member]}
                                   highlightOrderId={highlightOrderId}
                                   gridClassName="grid grid-cols-1 gap-3"
@@ -441,6 +446,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 );
                               }}
                                 />
+                                </div>
                               </div>
                           );
                         })}
