@@ -325,15 +325,22 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                         {group.members.map((member, memberIndex) => {
                           const isChild = !!member.parent_order_id;
                           return (
-                            <div key={member.id} className={`relative ${isChild ? 'ml-5' : ''}`}>
+                            <div key={member.id} className={`relative ${isChild ? 'ml-6' : ''}`}>
                               {isChild && (
-                                <div className="absolute -left-4 top-3 bottom-3 w-0.5 rounded-full bg-violet-300" />
+                                <div className="absolute -left-4 top-4 bottom-4 w-1 rounded-full bg-gradient-to-b from-violet-300 to-fuchsia-300" />
                               )}
-                              <div className={`rounded-2xl border p-2 ${isChild ? 'bg-violet-50/60 border-violet-200' : 'bg-indigo-50/60 border-indigo-200'}`}>
-                                <div className="mb-1.5">
-                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${isChild ? 'bg-violet-100 text-violet-700 border border-violet-300' : 'bg-indigo-100 text-indigo-700 border border-indigo-300'}`}>
-                                    {isChild ? `🔗 Comanda hija ${memberIndex}` : '👑 Comanda padre'}
+                              <div className={`rounded-2xl p-2.5 shadow-sm ${isChild
+                                ? 'bg-gradient-to-br from-violet-100 to-fuchsia-50 border-2 border-dashed border-violet-300'
+                                : 'bg-gradient-to-br from-indigo-100 to-blue-50 border-2 border-indigo-300'}`}>
+                                <div className="mb-2 flex items-center gap-2 flex-wrap">
+                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black tracking-wide text-white shadow-sm ${isChild ? 'bg-violet-600' : 'bg-indigo-600'}`}>
+                                    {isChild ? `🔗 COMANDA HIJA ${memberIndex}` : '👑 COMANDA PADRE'}
                                   </span>
+                                  {isChild && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 bg-white/70 border border-violet-200 px-2 py-0.5 rounded-full">
+                                      ↳ Adicional de #{(member.parent_order_id ?? '').slice(0, 8).toUpperCase()}
+                                    </span>
+                                  )}
                                 </div>
                                 <OrderGridView
                                   orders={[member]}
