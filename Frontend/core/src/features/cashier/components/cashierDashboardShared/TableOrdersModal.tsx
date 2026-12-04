@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
 import { QuickProofView } from './QuickProofView';
@@ -80,6 +80,14 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const [stationPrintOrderId, setStationPrintOrderId] = useState<string | null>(null);
   const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
 
+  // Carrusel horizontal de comandas
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const scrollCarousel = (direction: 1 | -1) => {
+    const el = carouselRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * Math.max(el.clientWidth * 0.8, 320), behavior: 'smooth' });
+  };
+
   const orderMatchesTab = (order: Order) => {
     if (filterTab === 'all') return true;
     if (filterTab === 'to_collect') return isPorCobrarStatus(order.status);
@@ -98,7 +106,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const filteredOrders = orders.filter(orderMatchesTab);
 
   // Calcular estadísticas
-  const totalAmount = orders.reduce((sum, order) => sum + order.total, 0);
   const toCollectCount = orders.filter(o => isPorCobrarStatus(o.status)).length;
   const pendingCount = orders.filter(o => o.status === 'por_verificar').length;
   const paidCount = orders.filter(o => o.status === 'pagado').length;
@@ -175,117 +182,60 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   return (
     <>
       <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
-        <div className="bg-gradient-to-br from-purple-50 to-blue-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
-          {/* Header */}
-          <div className="bg-gradient-to-r from-purple-600 to-blue-600 text-white p-4 shadow-lg">
-            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            <div className="flex items-center justify-between gap-3 lg:flex-1">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl">🪑</span>
-                <div>
-                  <h2 className="text-2xl font-bold">Mesa {tableNumber}</h2>
-                  <p className="text-sm opacity-90">{orders.length} órden{orders.length !== 1 ? 'es' : ''}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsPrintMonitorOpen(true)}
-                  className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full transition-colors"
-                  title="Monitoreo de impresion"
-                >
-                  <span className="text-xl">🚦</span>
-                </button>
-                <button
-                  onClick={onClose}
-                  className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full transition-colors"
-                >
-                  <span className="text-2xl">✕</span>
-                </button>
+        <div className="bg-slate-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
+          {/* Cabecera compacta: mesa + pestañas + acciones */}
+          <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center gap-3 text-gray-900">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl">🪑</div>
+              <div>
+                <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
+                <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
               </div>
             </div>
 
-            {/* Estadísticas rápidas */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:w-[560px] shrink-0 gap-2">
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{formatMoney(totalAmount)}</p>
-                <p className="text-xs text-white/90">Total</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{toCollectCount}</p>
-                <p className="text-xs text-white/90">Por Cobrar</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{pendingCount}</p>
-                <p className="text-xs text-white/90">Por Verificar</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{paidCount}</p>
-                <p className="text-xs text-white/90">Pagadas</p>
-              </div>
-              {cancelledCount > 0 && (
-                <div className="bg-red-500/40 rounded-lg p-2 text-center col-span-2 sm:col-span-4 mt-1">
-                  <p className="text-lg font-bold text-white">{cancelledCount} ❌ Cancelada{cancelledCount !== 1 ? 's' : ''}</p>
-                </div>
-              )}
-            </div>
-            </div>
-          </div>
-
-          {/* Pestañas de filtro */}
-          <div className="bg-white border-b-2 border-gray-200 px-2 py-3 text-gray-900">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setFilterTab('all')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'all'
-                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                📊 Todas ({orders.length})
-              </button>
-              <button
-                onClick={() => setFilterTab('to_collect')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'to_collect'
-                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                🧾 Por Cobrar ({toCollectCount})
-              </button>
-              <button
-                onClick={() => setFilterTab('pending')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'pending'
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                ⚠️ Por Verificar ({pendingCount})
-              </button>
-              <button
-                onClick={() => setFilterTab('paid')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'paid'
-                  ? 'bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                💰 Pagadas ({paidCount})
-              </button>
-              {cancelledCount > 0 && (
+            <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+              {([
+                { key: 'all', label: `Todas (${orders.length})`, icon: '📋' },
+                { key: 'to_collect', label: `Cobrar (${toCollectCount})`, icon: '🧾' },
+                { key: 'pending', label: `Verificar (${pendingCount})`, icon: '⚠️' },
+                { key: 'paid', label: `Pagadas (${paidCount})`, icon: '💰' },
+                ...(cancelledCount > 0 ? [{ key: 'cancelled', label: `Canceladas (${cancelledCount})`, icon: '🚫' }] : []),
+              ] as { key: typeof filterTab; label: string; icon: string }[]).map((tab) => (
                 <button
-                  onClick={() => setFilterTab('cancelled')}
-                  className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'cancelled'
-                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
+                  key={tab.key}
+                  onClick={() => setFilterTab(tab.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    filterTab === tab.key
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
                 >
-                  ❌ Canceladas ({cancelledCount})
+                  <span className="mr-1">{tab.icon}</span>
+                  {tab.label}
                 </button>
-              )}
+              ))}
+            </div>
+
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                onClick={() => setIsPrintMonitorOpen(true)}
+                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                title="Monitoreo de impresión"
+              >
+                🖨️
+              </button>
+              <button
+                onClick={onClose}
+                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
+                title="Cerrar"
+              >
+                ✕
+              </button>
             </div>
           </div>
 
           {/* Lista de órdenes */}
-          <div className="flex-1 overflow-y-auto p-4 text-gray-900">
+          <div className="flex-1 overflow-hidden flex flex-col text-gray-900">
             {filteredOrders.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center">
@@ -294,18 +244,23 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-                {groupedFilteredOrders.map((group, groupIndex) => (
+              <div className="relative flex-1 min-h-0">
+                <button
+                  onClick={() => scrollCarousel(-1)}
+                  className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center justify-center transition-colors"
+                  aria-label="Anterior"
+                >
+                  ◀
+                </button>
+                <div ref={carouselRef} className="h-full flex items-stretch gap-4 overflow-x-auto px-12 py-2 snap-x snap-mandatory scroll-smooth">
+                {groupedFilteredOrders.map((group) => (
                   <div
                     key={group.root.id}
-                    className={`rounded-xl border p-3 ${group.isLinkedGroup
-                      ? groupIndex % 2 === 0
-                        ? 'bg-slate-50 border-slate-300 shadow-sm'
-                        : 'bg-slate-100 border-slate-400 shadow-sm'
-                      : groupIndex % 2 === 0
-                        ? 'bg-emerald-50/60 border-emerald-200 shadow-sm'
-                        : 'bg-cyan-50/60 border-cyan-200 shadow-sm'
-                      } ${groupIndex % 2 === 0 ? 'border-2 border-dashed' : 'border-solid'}`}
+                    className={`shrink-0 w-[300px] sm:w-[340px] lg:w-[380px] snap-start rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow ${
+                      group.isLinkedGroup
+                        ? 'bg-white border-indigo-200'
+                        : 'bg-white border-slate-200'
+                      }`}
                   >
                     {group.isLinkedGroup && (
                       <div className="mb-3 px-1">
@@ -458,7 +413,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                         <>
                                           <button
                                             onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                            className="w-full px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                           >
                                             <span className="text-xl">🔍</span>
                                             <span>Ver Comprobante</span>
@@ -479,7 +434,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                           </div>
                                           <button
                                             onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                           >
                                             <span className="text-lg">📋</span>
                                             <span>Ver Detalle Completo</span>
@@ -493,13 +448,13 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                         </>
                                       ) : order.status === 'pagado' ? (
                                         <>
-                                          <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
+                                          <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
                                             ✓ Pagado Completamente
                                           </div>
                                           <div className="grid grid-cols-1 gap-2">
                                             <button
                                               onClick={() => onViewDetail(order.id)}
-                                              className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                              className="px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                             >
                                               <span className="text-xl">📋</span>
                                               <span>Ver Detalle</span>
@@ -515,12 +470,12 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                         </>
                                       ) : order.status === 'cancelado' ? (
                                         <div className="space-y-2">
-                                          <div className="bg-gradient-to-r from-red-500 to-rose-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
+                                          <div className="bg-red-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
                                             ❌ Orden Cancelada
                                           </div>
                                           <button
                                             onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                           >
                                             <span className="text-lg">📋</span>
                                             <span>Ver Detalle Completo</span>
@@ -536,7 +491,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                           </button>
                                           <button
                                             onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                           >
                                             <span className="text-lg">📋</span>
                                             <span>Ver Detalle Completo</span>
@@ -570,7 +525,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                           </select>
                                           <button
                                             onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                           >
                                             <span className="text-lg">📋</span>
                                             <span>Ver Detalle Completo</span>
@@ -639,7 +594,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 <>
                                   <button
                                     onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                    className="w-full px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                    className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                   >
                                     <span className="text-xl">🔍</span>
                                     <span>Ver Comprobante</span>
@@ -660,7 +615,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                   </div>
                                   <button
                                     onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                   >
                                     <span className="text-lg">📋</span>
                                     <span>Ver Detalle Completo</span>
@@ -674,13 +629,13 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 </>
                               ) : order.status === 'pagado' ? (
                                 <>
-                                  <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
+                                  <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
                                     ✓ Pagado Completamente
                                   </div>
                                   <div className="grid grid-cols-1 gap-2">
                                     <button
                                       onClick={() => onViewDetail(order.id)}
-                                      className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                      className="px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                     >
                                       <span className="text-xl">📋</span>
                                       <span>Ver Detalle</span>
@@ -696,12 +651,12 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 </>
                               ) : order.status === 'cancelado' ? (
                                 <div className="space-y-2">
-                                  <div className="bg-gradient-to-r from-red-500 to-rose-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
+                                  <div className="bg-red-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
                                     ❌ Orden Cancelada
                                   </div>
                                   <button
                                     onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                   >
                                     <span className="text-lg">📋</span>
                                     <span>Ver Detalle Completo</span>
@@ -717,7 +672,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                   </button>
                                   <button
                                     onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                   >
                                     <span className="text-lg">📋</span>
                                     <span>Ver Detalle Completo</span>
@@ -751,7 +706,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                   </select>
                                   <button
                                     onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                   >
                                     <span className="text-lg">📋</span>
                                     <span>Ver Detalle Completo</span>
@@ -779,6 +734,14 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
                   </div>
                 ))}
+                </div>
+                <button
+                  onClick={() => scrollCarousel(1)}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center justify-center transition-colors"
+                  aria-label="Siguiente"
+                >
+                  ▶
+                </button>
               </div>
             )}
           </div>
