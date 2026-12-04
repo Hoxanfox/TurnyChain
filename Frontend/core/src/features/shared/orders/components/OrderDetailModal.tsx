@@ -131,9 +131,16 @@ const PaymentInfoSection: React.FC<PaymentInfoSectionProps> = ({ order }) => {
                         {imgUrl ? (
                           <button
                             onClick={() => setSelectedImage(imgUrl)}
-                            className="flex items-center gap-1.5 text-sm text-indigo-600 hover:text-indigo-800 font-semibold bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors"
+                            title="Ver comprobante"
+                            className="flex items-center gap-2 text-sm text-indigo-600 hover:text-indigo-800 font-semibold bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition-colors"
                           >
-                            <span>📸</span> Ver comprobante
+                            <img
+                              src={imgUrl}
+                              alt={`Comprobante ${index + 1}`}
+                              className="w-12 h-12 object-cover rounded-lg border border-slate-300 flex-shrink-0"
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                            />
+                            <span>📸 Ver comprobante</span>
                           </button>
                         ) : (
                           <span className="text-sm text-slate-400 italic">Sin adjunto</span>
