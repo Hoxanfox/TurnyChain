@@ -1,6 +1,7 @@
 // =================================================================
 // ARCHIVO: /src/features/cashier/components/cashierDashboardDesktop/CashierDesktopSidebar.tsx
-// Sidebar fijo para la vista de escritorio del cajero (colapsable a iconos).
+// Panel lateral desplegable para la vista de escritorio del cajero.
+// Se abre/cierra con el botón hamburguesa de la barra superior (no es fijo).
 // =================================================================
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -17,18 +18,18 @@ import {
   MdMap,
   MdPrint,
   MdSettings,
+  MdFilterAlt,
   MdReceiptLong,
   MdInventory,
   MdRestaurantMenu,
   MdFileDownload,
   MdLink,
   MdInsights,
-  MdChevronLeft,
 } from 'react-icons/md';
 
 interface CashierDesktopSidebarProps {
-  isCollapsed: boolean;
-  onToggleCollapse: () => void;
+  isOpen: boolean;
+  onClose: () => void;
   quickTablesCount: number;
   pendingBlockchainCount: number;
   hasWsNotification: boolean;
@@ -44,6 +45,7 @@ interface CashierDesktopSidebarProps {
   onOpenLayoutEditor: () => void;
   onOpenPrintMonitor: () => void;
   onOpenPrintSettings: () => void;
+  onOpenFilters: () => void;
   onOpenBlockchainModal: () => void;
   onExportReport: () => void;
 }
@@ -52,13 +54,12 @@ interface SidebarItemProps {
   icon: React.ReactNode;
   text: string;
   onClick: () => void;
-  isCollapsed: boolean;
   isActive?: boolean;
   badge?: number;
   accent?: string;
 }
 
-const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isCollapsed, isActive = false, badge, accent = 'text-slate-300' }) => (
+const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isActive = false, badge, accent = 'text-slate-300' }) => (
   <button
     onClick={onClick}
     title={text}
@@ -69,14 +70,9 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isCollap
     }`}
   >
     <span className="w-6 flex justify-center text-xl shrink-0">{icon}</span>
-    {!isCollapsed && <span className="text-sm font-semibold truncate">{text}</span>}
-    {!isCollapsed && badge !== undefined && badge > 0 && (
+    <span className="text-sm font-semibold truncate">{text}</span>
+    {badge !== undefined && badge > 0 && (
       <span className={`ml-auto text-xs px-2 py-0.5 rounded-full font-black ${isActive ? 'bg-white text-indigo-700' : 'bg-indigo-500 text-white'}`}>
-        {badge}
-      </span>
-    )}
-    {isCollapsed && badge !== undefined && badge > 0 && (
-      <span className="absolute ml-6 -mt-6 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-500 text-white text-[10px] font-black flex items-center justify-center">
         {badge}
       </span>
     )}
@@ -84,8 +80,8 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isCollap
 );
 
 export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
-  isCollapsed,
-  onToggleCollapse,
+  isOpen,
+  onClose,
   quickTablesCount,
   pendingBlockchainCount,
   hasWsNotification,
@@ -101,80 +97,88 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
   onOpenLayoutEditor,
   onOpenPrintMonitor,
   onOpenPrintSettings,
+  onOpenFilters,
   onOpenBlockchainModal,
   onExportReport,
 }) => {
   const navigate = useNavigate();
 
+  // Cada acción cierra el panel para que no tape el área de trabajo
+  const run = (action: () => void) => {
+    action();
+    onClose();
+  };
+
   return (
-    <aside
-      className={`bg-slate-900 text-slate-200 flex flex-col shrink-0 h-full transition-all duration-300 ${
-        isCollapsed ? 'w-[76px]' : 'w-64'
-      }`}
-    >
-      {/* Marca */}
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-white/10">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xl font-black shrink-0 shadow-md">
-          T
-        </div>
-        {!isCollapsed && (
-          <div className="min-w-0">
-            <p className="text-white font-black leading-tight truncate">TurnyChain</p>
-            <p className="text-xs text-slate-400 truncate">Panel del Cajero</p>
+    <>
+      {/* Backdrop */}
+      <div
+        className={`fixed inset-0 bg-black/50 z-[55] transition-opacity duration-300 ${isOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
+        onClick={onClose}
+      />
+
+      {/* Panel lateral */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-[60] w-72 max-w-[85vw] bg-slate-900 text-slate-200 flex flex-col shadow-2xl transform transition-transform duration-300 ${
+          isOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Marca */}
+        <div className="flex items-center gap-3 px-4 py-4 border-b border-white/10">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xl font-black shrink-0 shadow-md">
+            T
           </div>
-        )}
-      </div>
-
-      {/* Navegación */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 space-y-6">
-        {!isCollapsed && (
-          <p className="px-2 text-[10px] font-black text-slate-500 uppercase tracking-widest">Búsqueda y Vistas</p>
-        )}
-        <div className="space-y-1">
-          <SidebarItem icon={<MdSearch />} text="Buscar por Orden" onClick={onOpenOrderIdSearch} isCollapsed={isCollapsed} isActive={!!orderIdQuery} />
-          <SidebarItem icon={<MdPerson />} text="Buscar por Mesero" onClick={onOpenWaiterPicker} isCollapsed={isCollapsed} isActive={!!waiterQuery} />
-          <SidebarItem icon={<MdAssessment />} text="Ver Estadísticas" onClick={onToggleStats} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdHistory />} text="Historial Facturas" onClick={() => navigate('/cashier/history')} isCollapsed={isCollapsed} />
+          <div className="min-w-0 flex-1">
+            <p className="text-white font-black leading-tight truncate">TurnyChain</p>
+            <p className="text-xs text-slate-400 truncate">Herramientas del Cajero</p>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+            aria-label="Cerrar menú"
+          >
+            ✕
+          </button>
         </div>
 
-        {!isCollapsed && (
-          <p className="px-2 text-[10px] font-black text-slate-500 uppercase tracking-widest">Operaciones</p>
-        )}
-        <div className="space-y-1">
-          <SidebarItem icon={<MdStore />} text="Control de Caja" onClick={onOpenCashRegister} isCollapsed={isCollapsed} accent="text-emerald-300" />
-          <SidebarItem icon={<MdEventSeat />} text="Mesas Activas" onClick={onOpenQuickTablePicker} isCollapsed={isCollapsed} badge={quickTablesCount} />
-          <SidebarItem icon={<MdNoteAdd />} text="Tomar Comanda" onClick={() => navigate('/cashier/take-order')} isCollapsed={isCollapsed} accent="text-teal-300" />
-          <SidebarItem icon={<MdMenuBook />} text="Cuaderno Asistencias" onClick={onOpenAttendanceModal} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdSmartphone />} text="Notificaciones BREB" onClick={onOpenBrebPanel} isCollapsed={isCollapsed} badge={hasWsNotification ? 1 : undefined} />
-          <SidebarItem icon={<MdMap />} text="Editar Plano de Mesas" onClick={onOpenLayoutEditor} isCollapsed={isCollapsed} accent="text-amber-300" />
-          <SidebarItem icon={<MdPrint />} text="Monitor de Impresión" onClick={onOpenPrintMonitor} isCollapsed={isCollapsed} />
-        </div>
+        {/* Navegación */}
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 space-y-6">
+          <div className="space-y-1">
+            <p className="px-2 pb-1 text-[10px] font-black text-slate-500 uppercase tracking-widest">Búsqueda y Vistas</p>
+            <SidebarItem icon={<MdSearch />} text="Buscar por Orden" onClick={() => run(onOpenOrderIdSearch)} isActive={!!orderIdQuery} />
+            <SidebarItem icon={<MdPerson />} text="Buscar por Mesero" onClick={() => run(onOpenWaiterPicker)} isActive={!!waiterQuery} />
+            <SidebarItem icon={<MdAssessment />} text="Ver Estadísticas" onClick={() => run(onToggleStats)} />
+            <SidebarItem icon={<MdFilterAlt />} text="Filtros Avanzados" onClick={() => run(onOpenFilters)} />
+            <SidebarItem icon={<MdHistory />} text="Historial Facturas" onClick={() => run(() => navigate('/cashier/history'))} />
+          </div>
 
-        {!isCollapsed && (
-          <p className="px-2 text-[10px] font-black text-slate-500 uppercase tracking-widest">Avanzado</p>
-        )}
-        <div className="space-y-1">
-          <SidebarItem icon={<MdSettings />} text="Ajustes de Impresión" onClick={onOpenPrintSettings} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdReceiptLong />} text="Historial Recepciones" onClick={() => navigate('/inventory/receipts/history')} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdInventory />} text="Ajustar Existencias" onClick={() => navigate('/inventory/managed-stock')} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdRestaurantMenu />} text="Productos y Menú" onClick={() => navigate('/cashier/menu-tools')} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdFileDownload />} text="Exportar Reporte" onClick={onExportReport} isCollapsed={isCollapsed} />
-          <SidebarItem icon={<MdLink />} text="Panel de Blockchain" onClick={onOpenBlockchainModal} isCollapsed={isCollapsed} badge={pendingBlockchainCount} accent="text-amber-300" />
-          <SidebarItem icon={<MdInsights />} text="Métricas del Sistema" onClick={() => navigate('/cashier/metrics')} isCollapsed={isCollapsed} />
-        </div>
-      </nav>
+          <div className="space-y-1">
+            <p className="px-2 pb-1 text-[10px] font-black text-slate-500 uppercase tracking-widest">Operaciones</p>
+            <SidebarItem icon={<MdStore />} text="Control de Caja" onClick={() => run(onOpenCashRegister)} accent="text-emerald-300" />
+            <SidebarItem icon={<MdEventSeat />} text="Mesas Activas" onClick={() => run(onOpenQuickTablePicker)} badge={quickTablesCount} />
+            <SidebarItem icon={<MdNoteAdd />} text="Tomar Comanda" onClick={() => run(() => navigate('/cashier/take-order'))} accent="text-teal-300" />
+            <SidebarItem icon={<MdMenuBook />} text="Cuaderno Asistencias" onClick={() => run(onOpenAttendanceModal)} />
+            <SidebarItem icon={<MdSmartphone />} text="Notificaciones BREB" onClick={() => run(onOpenBrebPanel)} badge={hasWsNotification ? 1 : undefined} />
+            <SidebarItem icon={<MdMap />} text="Editar Plano de Mesas" onClick={() => run(onOpenLayoutEditor)} accent="text-amber-300" />
+            <SidebarItem icon={<MdPrint />} text="Monitor de Impresión" onClick={() => run(onOpenPrintMonitor)} />
+          </div>
 
-      {/* Colapsar */}
-      <div className="border-t border-white/10 p-3">
-        <button
-          onClick={onToggleCollapse}
-          className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
-          title={isCollapsed ? 'Expandir menú' : 'Colapsar menú'}
-        >
-          <MdChevronLeft className={`text-xl transition-transform duration-300 ${isCollapsed ? 'rotate-180' : ''}`} />
-          {!isCollapsed && <span className="text-xs font-semibold">Colapsar menú</span>}
-        </button>
-      </div>
-    </aside>
+          <div className="space-y-1">
+            <p className="px-2 pb-1 text-[10px] font-black text-slate-500 uppercase tracking-widest">Avanzado</p>
+            <SidebarItem icon={<MdSettings />} text="Ajustes de Impresión" onClick={() => run(onOpenPrintSettings)} />
+            <SidebarItem icon={<MdReceiptLong />} text="Historial Recepciones" onClick={() => run(() => navigate('/inventory/receipts/history'))} />
+            <SidebarItem icon={<MdInventory />} text="Ajustar Existencias" onClick={() => run(() => navigate('/inventory/managed-stock'))} />
+            <SidebarItem icon={<MdRestaurantMenu />} text="Productos y Menú" onClick={() => run(() => navigate('/cashier/menu-tools'))} />
+            <SidebarItem icon={<MdFileDownload />} text="Exportar Reporte" onClick={() => run(onExportReport)} />
+            <SidebarItem icon={<MdLink />} text="Panel de Blockchain" onClick={() => run(onOpenBlockchainModal)} badge={pendingBlockchainCount} accent="text-amber-300" />
+            <SidebarItem icon={<MdInsights />} text="Métricas del Sistema" onClick={() => run(() => navigate('/cashier/metrics'))} />
+          </div>
+        </nav>
+
+        <div className="border-t border-white/10 p-4">
+          <p className="text-center text-xs text-slate-500 font-semibold">TurnyChain OS v1.0</p>
+        </div>
+      </aside>
+    </>
   );
 };

@@ -3,10 +3,11 @@
 // Barra superior compacta: contadores por estado + acciones rápidas.
 // =================================================================
 import React from 'react';
-import { MdAssessment, MdPrint, MdSmartphone, MdFilterAlt } from 'react-icons/md';
+import { MdAssessment, MdPrint, MdSmartphone, MdFilterAlt, MdMenu } from 'react-icons/md';
 import type { FilterStatus } from '../cashierDashboardShared/CashierFilters';
 
 interface CashierDesktopTopBarProps {
+  onToggleSidebar: () => void;
   porVerificarCount: number;
   porCobrarCount: number;
   pagadasCount: number;
@@ -22,6 +23,7 @@ interface CashierDesktopTopBarProps {
 }
 
 export const CashierDesktopTopBar: React.FC<CashierDesktopTopBarProps> = ({
+  onToggleSidebar,
   porVerificarCount,
   porCobrarCount,
   pagadasCount,
@@ -42,6 +44,16 @@ export const CashierDesktopTopBar: React.FC<CashierDesktopTopBarProps> = ({
 
   return (
     <header className="h-16 shrink-0 bg-white border-b border-slate-200 flex items-center gap-3 px-5">
+      {/* Botón de menú (despliega el panel lateral) */}
+      <button
+        onClick={onToggleSidebar}
+        className="flex items-center justify-center w-10 h-10 rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-colors shadow-sm"
+        title="Menú de herramientas"
+        aria-label="Abrir menú de herramientas"
+      >
+        <MdMenu size={22} />
+      </button>
+
       {/* Contadores de estado (filtros rápidos) */}
       <div className="flex items-center gap-2">
         <button onClick={() => onQuickFilter('por_verificar')} className={pill(filterStatus === 'por_verificar', 'bg-gradient-to-r from-orange-500 to-red-500')}>
