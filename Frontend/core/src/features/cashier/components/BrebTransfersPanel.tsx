@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { MdClose, MdCheckCircle, MdCancel } from 'react-icons/md';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../../app/store';
@@ -119,10 +119,10 @@ const BrebTransfersPanel: React.FC<BrebTransfersPanelProps> = ({ isOpen, onClose
   const formatMoney = (amount: number) =>
     new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(amount);
 
-  const groupTransfersByHour = (transfersList: BankTransfer[]) => {
+  const groupedTransfers = useMemo(() => {
     const groups: { [key: string]: BankTransfer[] } = {};
-    
-    transfersList.forEach(t => {
+
+    transfers.forEach(t => {
       const date = new Date(t.timestamp);
       const today = new Date();
       const isToday = today.toDateString() === date.toDateString();
@@ -154,26 +154,41 @@ const BrebTransfersPanel: React.FC<BrebTransfersPanelProps> = ({ isOpen, onClose
     });
     
     return groups;
-  };
+  }, [transfers]);
 
-  const groupedTransfers = groupTransfersByHour(transfers);
   // Ordenar los grupos por el sortKey (descendente)
-  const sortedGroupKeys = Object.keys(groupedTransfers).sort((a, b) => {
+  const sortedGroupKeys = useMemo(() => Object.keys(groupedTransfers).sort((a, b) => {
     const timeA = parseInt(a.split('|')[0]);
     const timeB = parseInt(b.split('|')[0]);
     return timeB - timeA;
-  });
+  }), [groupedTransfers]);
+
+  // Resumen de transferencias (para el encabezado en escritorio)
+  const availableCount = transfers.filter((t) => !t.is_used).length;
+  const usedCount = transfers.length - availableCount;
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in" onClick={onClose}>
       <div 
-        className="bg-white shadow-2xl w-full max-w-md max-h-[90vh] rounded-2xl flex flex-col overflow-hidden"
+        className="bg-white shadow-2xl w-full max-w-lg lg:max-w-4xl max-h-[90vh] rounded-2xl flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
-        <div className="bg-indigo-900 text-white p-4 flex justify-between items-center shrink-0">
-          <h2 className="text-lg font-bold flex items-center gap-2"><span>📲</span> Transferencias</h2>
+        <div className="bg-indigo-900 text-white p-4 lg:px-6 lg:py-5 flex justify-between items-center shrink-0 gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <h2 className="text-lg lg:text-xl font-bold flex items-center gap-2"><span>📲</span> Transferencias</h2>
+            {transfers.length > 0 && (
+              <div className="hidden lg:flex items-center gap-2">
+                <span className="text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-1 rounded-full">
+                  {availableCount} disponibles
+                </span>
+                <span className="text-xs font-bold bg-white/10 text-indigo-200 border border-white/20 px-2.5 py-1 rounded-full">
+                  {usedCount} usadas
+                </span>
+              </div>
+            )}
+          </div>
           <button onClick={onClose} className="p-1.5 bg-indigo-800/80 rounded-full hover:bg-indigo-700 transition-colors">
             <MdClose size={24} />
           </button>
@@ -225,7 +240,7 @@ const BrebTransfersPanel: React.FC<BrebTransfersPanelProps> = ({ isOpen, onClose
                   {label}
                 </h3>
               </div>
-              <div className="space-y-3 mt-2">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-2">
                 {group.map(t => (
                   <div key={t.id} className={`p-4 rounded-xl border transition-all ${t.is_used ? 'bg-slate-50 border-slate-200 opacity-75' : 'bg-white border-indigo-200 shadow-sm hover:shadow-md'}`}>
                     <div className="flex justify-between items-start mb-2">
