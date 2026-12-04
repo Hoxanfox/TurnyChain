@@ -241,7 +241,7 @@ const PaymentInfoSection: React.FC<PaymentInfoSectionProps> = ({ order }) => {
       {/* Modal para ver imagen completa */}
       {selectedImage && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-[60] cursor-pointer backdrop-blur-sm animate-fade-in"
+          className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-[80] cursor-pointer backdrop-blur-sm animate-fade-in"
           onClick={() => setSelectedImage(null)}
         >
           <div className="relative max-w-[95vw] max-h-[95vh]">
@@ -526,7 +526,7 @@ const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onClose, e
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50 p-4">
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-[70] p-4">
       <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center border-b pb-3 mb-4">
           <div className="flex-1">
@@ -1019,7 +1019,7 @@ const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onClose, e
 
       {/* MODAL DE RAZÓN */}
       {reasonModal.isOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-[60] p-4">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-[80] p-4">
           <div className="bg-white p-6 rounded-lg shadow-2xl w-full max-w-sm">
             <h3 className="text-lg font-bold mb-4">
               {reasonModal.action === 'delete' ? 'Eliminar Ítem' : 'Modificar Ítem'}
@@ -1055,7 +1055,7 @@ const OrderDetailModal: React.FC<OrderDetailModalProps> = ({ orderId, onClose, e
 
       {/* MODAL DE RECONCILIACION DE PAGOS */}
       {paymentReconciliation.isOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-[60] p-4">
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-[80] p-4">
           <div className="bg-white p-6 rounded-lg shadow-xl w-full max-w-md">
             <h3 className="text-xl font-bold text-red-600 mb-2">Ajuste de Pagos Requerido</h3>
             <p className="text-gray-600 mb-4 text-sm">

@@ -56,7 +56,7 @@ export const QuickProofView: React.FC<QuickProofViewProps> = ({
   const imageUrl = activeOrder.payment_proof_path ? getPaymentProofUrl(activeOrder.payment_proof_path) : null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-[70] p-4">
       <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-white border-b-2 border-gray-100 px-5 py-4 flex justify-between items-start z-10">
@@ -466,7 +466,7 @@ export const QuickProofView: React.FC<QuickProofViewProps> = ({
       {/* Modal para imagen completa */}
       {showFullImage && (selectedPaymentImage || imageUrl) && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-[60] cursor-pointer"
+          className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-[80] cursor-pointer"
           onClick={() => {
             setShowFullImage(false);
             setSelectedPaymentImage(null);
