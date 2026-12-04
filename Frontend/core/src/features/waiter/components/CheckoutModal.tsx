@@ -11,6 +11,7 @@ import PaymentItemsSelectionModal, {
   type ItemPaymentAllocation,
   type PaymentItemOption,
 } from './PaymentItemsSelectionModal';
+import TransferReceiptCard, { type ReceiptTransferInfo } from '../../shared/orders/components/TransferReceiptCard';
 
 interface CheckoutModalProps {
   orderId: string;
@@ -28,6 +29,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   orderId, groupOrderInfos, orderTotal, tableNumber, forcePaidAfterCheckout = false, onClose, onSuccess
 }) => {
   const token = useSelector((state: RootState) => state.auth.token);
+  const currentUserName = useSelector((state: RootState) => state.auth.user?.username);
   const activeOrders = useSelector((state: RootState) => state.orders.activeOrders);
   const myOrders = useSelector((state: RootState) => state.orders.myOrders);
   const targetOrderIds = groupOrderInfos && groupOrderInfos.length > 0 ? groupOrderInfos.map(info => info.id) : [orderId];
@@ -336,6 +338,14 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  // El comprobante generado entra por el mismo camino de subida que una foto.
+  const handleGeneratedReceipt = (file: File) => {
+    if (currentPreviewUrl) URL.revokeObjectURL(currentPreviewUrl);
+    setCurrentProofImage(file);
+    setCurrentPreviewUrl(URL.createObjectURL(file));
+    setError(null);
+  };
+
   const handleAddPaymentToArray = () => {
     if (!currentAmount || Number(currentAmount) <= 0) {
       setError('Ingresa un monto válido');
@@ -346,10 +356,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setError('El monto no puede ser mayor al saldo restante');
       return;
     }
-    if (currentMethod === 'transferencia' && !currentProofImage) {
-      setError('Adjunta la foto del comprobante de transferencia');
-      return;
-    }
+    // El comprobante es opcional: la evidencia puede ser la notificación BREB
+    // vinculada, un comprobante generado o una foto adjunta.
     const selectedItemsTotal = pendingItemAllocations.reduce((total, allocation) => total + allocation.amount, 0);
     if (pendingItemAllocations.length > 0 && Math.abs(selectedItemsTotal - amt) > 0.01) {
       setError('El monto debe coincidir con la suma de los ítems seleccionados.');
@@ -780,8 +788,22 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     )}
                   </div>
 
+                  {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
+                    <div className="mb-4">
+                      <TransferReceiptCard
+                        transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
+                        amount={Number(currentAmount) || 0}
+                        orderNumber={targetOrderIds.length > 1 ? `${targetOrderIds.length} comandas` : orderId}
+                        cashierName={currentUserName}
+                        disabled={isCompressing || isSubmitting}
+                        onGenerated={handleGeneratedReceipt}
+                        onError={setError}
+                      />
+                    </div>
+                  )}
+
                   <label className="block text-sm font-semibold text-gray-600 mb-1">
-                    Comprobante (Obligatorio)
+                    Comprobante (opcional)
                   </label>
                   <input
                     type="file"
@@ -799,7 +821,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     onChange={handleFileChange}
                   />
                   {!currentPreviewUrl ? (
-                    <div className="flex gap-2 w-full mt-2">
+                    <>
+                      <div className="flex gap-2 w-full mt-2">
                       <button
                         onClick={() => cameraInputRef.current?.click()}
                         disabled={isCompressing || isSubmitting}
@@ -840,16 +863,20 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           </>
                         )}
                       </button>
-                    </div>
+                      </div>
+                      <p className="mt-2 text-center text-xs text-gray-400">Sin comprobante adjunto (opcional)</p>
+                    </>
                   ) : (
                     <div className="relative rounded-2xl overflow-hidden border-2 border-green-300 shadow-md">
                       <img src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
                       <button
                         onClick={handleRemovePhoto}
                         disabled={isSubmitting}
-                        className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-full shadow-lg hover:bg-red-700 transition-all active:scale-90"
+                        title="Quitar comprobante"
+                        className="absolute top-2 right-2 bg-red-600 text-white px-2.5 py-1.5 rounded-full shadow-lg hover:bg-red-700 transition-all active:scale-90 flex items-center gap-1"
                       >
                         <MdDelete size={18} />
+                        <span className="text-xs font-bold">Quitar</span>
                       </button>
                     </div>
                   )}
