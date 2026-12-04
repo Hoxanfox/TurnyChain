@@ -28,7 +28,10 @@ func (h *SettingHandler) GetSetting(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	if setting == nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Setting not found"})
+		// El setting puede no existir aun (p. ej. table_layout sin configurar):
+		// se responde 200 con valor nulo en vez de 404 para no ensuciar la consola
+		// de los clientes con errores falsos.
+		return c.JSON(fiber.Map{"key": key, "value": nil})
 	}
 	return c.JSON(setting)
 }

@@ -55,22 +55,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     onCancelOrder(orderId);
   };
 
-  const getStatusVisual = (status: string) => {
-    switch (status) {
-      case 'por_verificar':
-        return { icon: '⏳', label: 'Por Verificar', className: 'bg-amber-100 text-amber-800 border-amber-300' };
-      case 'entregado':
-      case 'pendiente_aprobacion':
-        return { icon: '🧾', label: 'Por Cobrar', className: 'bg-blue-100 text-blue-800 border-blue-300' };
-      case 'pagado':
-        return { icon: '✅', label: 'Pagado', className: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
-      case 'cancelado':
-        return { icon: '⛔', label: 'Cancelado', className: 'bg-red-100 text-red-800 border-red-300' };
-      default:
-        return { icon: 'ℹ️', label: status, className: 'bg-gray-100 text-gray-700 border-gray-300' };
-    }
-  };
-
   const [selectedProofOrder, setSelectedProofOrder] = useState<ProofModalState | null>(null);
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
   const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
@@ -252,10 +236,10 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 {groupedFilteredOrders.map((group) => (
                   <div
                     key={group.root.id}
-                    className={`lg:shrink-0 lg:w-[400px] lg:snap-start rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow ${
+                    className={`lg:shrink-0 lg:w-[400px] lg:snap-start ${
                       group.isLinkedGroup
-                        ? 'bg-white border-indigo-200'
-                        : 'bg-white border-slate-200'
+                        ? 'rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow bg-white border-indigo-200'
+                        : ''
                       }`}
                   >
                     {group.isLinkedGroup && (
@@ -336,70 +320,38 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                       </div>
                     )}
 
-                    {!group.isLinkedGroup && (
-                      <div className="mb-3 px-1">
-                        <p className="text-xs font-semibold text-emerald-700">Comanda individual</p>
-                      </div>
-                    )}
-
                     {group.isLinkedGroup ? (
-                      <div className="relative pl-3">
-                        <div className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-gradient-to-b from-indigo-300 to-violet-300" />
+                      <div className="space-y-3">
                         {group.members.map((member, memberIndex) => {
-                          const isChild = !!member.parent_order_id;
-                          const isParentWithChildren = (childCountMap[member.id] || 0) > 0;
-                          const toneClass = isChild
-                            ? 'bg-violet-50 border-violet-300 border-l-4 border-l-violet-500'
-                            : isParentWithChildren
-                              ? 'bg-sky-50 border-sky-300 border-l-4 border-l-sky-500'
-                              : 'bg-emerald-50 border-emerald-300 border-l-4 border-l-emerald-500';
-
                           return (
-                            <div
-                              key={member.id}
-                              className="relative"
-                              style={{ marginLeft: `${memberIndex * 12}px` }}
-                            >
-                              {memberIndex > 0 && (
-                                <span className="absolute -left-3 top-7 h-[2px] w-3 rounded-full bg-indigo-200" />
-                              )}
-                              <div className={`rounded-xl border p-2 shadow-sm ${toneClass} ${memberIndex % 2 === 0 ? 'border-2 border-dashed' : 'border-solid'}`}>
-                                <div className="mb-2">
-                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-white/80 text-slate-700 border border-slate-200">
-                                    {memberIndex === 0 ? 'Comanda padre' : `Comanda hija ${memberIndex}`}
-                                  </span>
-                                </div>
-                                <OrderGridView
+                            <div key={member.id}>
+                              <div className="mb-1.5">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  {memberIndex === 0 ? 'Comanda padre' : `Comanda hija ${memberIndex}`}
+                                </span>
+                              </div>
+                              <OrderGridView
                                   orders={[member]}
                                   highlightOrderId={highlightOrderId}
                                   gridClassName="grid grid-cols-1 gap-3"
                                   renderActions={(order) => {
-                                const statusVisual = getStatusVisual(order.status);
                                 const childCount = childCountMap[order.id] || 0;
-                                const hasGroupContext = !!order.parent_order_id || childCount > 0;
                                 return (
                                   <div className="space-y-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
-                                        <span>{statusVisual.icon}</span>
-                                        <span>{statusVisual.label}</span>
-                                      </span>
-                                      {order.parent_order_id && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                          🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
-                                        </span>
-                                      )}
-                                      {childCount > 0 && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                          ＋ {childCount} adicional(es)
-                                        </span>
-                                      )}
-                                      {!hasGroupContext && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-                                          Comanda individual
-                                        </span>
-                                      )}
-                                    </div>
+                                    {(order.parent_order_id || childCount > 0) && (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {order.parent_order_id && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                                            🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                          </span>
+                                        )}
+                                        {childCount > 0 && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                            ＋ {childCount} adicional(es)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
                                     {order.status === 'por_verificar' && (
                                       <>
@@ -490,43 +442,32 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                               }}
                                 />
                               </div>
-                            </div>
                           );
                         })}
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2">
                         <OrderGridView
                           orders={group.members}
                           highlightOrderId={highlightOrderId}
                           gridClassName="grid grid-cols-1 gap-3"
                           renderActions={(order) => {
-                                const statusVisual = getStatusVisual(order.status);
                                 const childCount = childCountMap[order.id] || 0;
-                                const hasGroupContext = !!order.parent_order_id || childCount > 0;
                                 return (
                                   <div className="space-y-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
-                                        <span>{statusVisual.icon}</span>
-                                        <span>{statusVisual.label}</span>
-                                      </span>
-                                      {order.parent_order_id && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                          🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
-                                        </span>
-                                      )}
-                                      {childCount > 0 && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                          ＋ {childCount} adicional(es)
-                                        </span>
-                                      )}
-                                      {!hasGroupContext && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-                                          Comanda individual
-                                        </span>
-                                      )}
-                                    </div>
+                                    {(order.parent_order_id || childCount > 0) && (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {order.parent_order_id && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                                            🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                          </span>
+                                        )}
+                                        {childCount > 0 && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                            ＋ {childCount} adicional(es)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
                                     {order.status === 'por_verificar' && (
                                       <>
@@ -616,7 +557,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 );
                               }}
                         />
-                      </div>
                     )}
 
 

@@ -19,7 +19,10 @@ export const settingsAPI = {
   getSetting: async (key: string): Promise<Setting | null> => {
     try {
       const response = await axios.get(`${API_URL}/settings/${key}`);
-      return response.data as Setting;
+      const data = response.data as Setting;
+      // El backend responde 200 con value nulo cuando el setting no existe aun
+      if (!data || data.value == null) return null;
+      return data;
     } catch (error: any) {
       if (error.response?.status === 404) return null;
       throw error;

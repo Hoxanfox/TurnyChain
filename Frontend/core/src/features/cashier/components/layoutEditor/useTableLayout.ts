@@ -5,6 +5,37 @@ import type { RestaurantLayout } from '../../../../types/layout';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
+// Caché compartida a nivel de módulo: varios componentes usan este hook
+// (mapa, editor de plano) y no deben disparar la misma petición N veces.
+let cachedLayout: RestaurantLayout | null = null;
+let inflightLayout: Promise<RestaurantLayout | null> | null = null;
+
+const requestLayout = async (): Promise<RestaurantLayout | null> => {
+  if (cachedLayout) return cachedLayout;
+  if (!inflightLayout) {
+    inflightLayout = (async () => {
+      const token = localStorage.getItem('token');
+      const response = await axios.get(`${API_URL}/settings/table_layout`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (response.data && response.data.value) {
+        const parsed = JSON.parse(response.data.value);
+        if (parsed && parsed.nodes) return parsed as RestaurantLayout;
+      }
+      return { nodes: [] } as RestaurantLayout;
+    })()
+      .then((layout) => {
+        cachedLayout = layout;
+        return layout;
+      })
+      .catch((err) => {
+        inflightLayout = null;
+        throw err;
+      });
+  }
+  return inflightLayout;
+};
+
 export function useTableLayout() {
   const [layout, setLayout] = useState<RestaurantLayout>({ nodes: [] });
   const [isLoading, setIsLoading] = useState(false);
@@ -41,17 +72,10 @@ export function useTableLayout() {
   const fetchLayout = async () => {
     try {
       setIsLoading(true);
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/settings/table_layout`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const layout = await requestLayout();
       
-      if (response.data && response.data.value) {
-        // value is a stringified JSON if it comes from our settings table
-        const parsed = JSON.parse(response.data.value);
-        if (parsed && parsed.nodes) {
-          setLayout(parsed);
-        }
+      if (layout && layout.nodes) {
+        setLayout(layout);
       }
     } catch (error: any) {
       // Si el setting no existe aún (404), no es un error
@@ -76,6 +100,7 @@ export function useTableLayout() {
       });
       
       setLayout(newLayout);
+      cachedLayout = newLayout;
       toast.success('Plano guardado exitosamente');
     } catch (error) {
       console.error('Error saving table layout:', error);
