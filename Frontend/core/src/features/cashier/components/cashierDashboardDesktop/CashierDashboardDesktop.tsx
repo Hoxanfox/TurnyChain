@@ -11,10 +11,8 @@ import type { Order } from '../../../../types/orders';
 import type { FilterStatus, PaymentMethodFilter, SortBy } from '../cashierDashboardShared/CashierFilters';
 import { StatisticsCard } from '../cashierDashboardShared/StatisticsCard';
 import { FilterModal } from '../cashierDashboardShared/FilterModal';
-import { FailedPrintQueue } from '../cashierDashboardShared/FailedPrintQueue';
 import { PrintMonitorModal } from '../cashierDashboardShared/PrintMonitorModal';
-import { TableMapOverviewCard } from '../cashierDashboardShared/TableMapOverviewCard';
-import { getOrderPaymentCategory } from '../../hooks/useCashierLogic';
+import { TableMapOverviewCard } from '../cashierDashboardShared/TableMapOverviewCard';import { getOrderPaymentCategory } from '../../hooks/useCashierLogic';
 import { OrderIdSearchModal } from '../cashierDashboardShared/OrderIdSearchModal';
 import { WaiterPickerModal } from '../cashierDashboardShared/WaiterPickerModal';
 import { QuickTablePickerModal } from '../cashierDashboardShared/QuickTablePickerModal';
@@ -28,7 +26,7 @@ import { CashRegisterModal } from '../cashierDashboardMobile/components/cashRegi
 import { LayoutEditorModal } from '../layoutEditor/LayoutEditorModal';
 import { CashierDesktopSidebar } from './CashierDesktopSidebar';
 import { CashierDesktopTopBar } from './CashierDesktopTopBar';
-import { ComandasFeedPanel } from './ComandasFeedPanel';
+import { PrintsSidePanel } from './PrintsSidePanel';
 
 interface CashierDashboardDesktopProps {
   // Estado
@@ -132,7 +130,6 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
   const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [isPrintQueueOpen, setIsPrintQueueOpen] = useState(false);
   const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
   const [isTableModalOpen, setIsTableModalOpen] = useState(false);
   const [isOrderSearchModalOpen, setIsOrderSearchModalOpen] = useState(false);
@@ -168,13 +165,8 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
   const porCobrarTables = Array.from(new Set(mapDelivered.map((o) => o.table_number)));
   const pagadasTables = Array.from(new Set(mapPaid.map((o) => o.table_number)));
 
-  // Contadores globales (para los botones de estado)
-  const panelCounts = {
-    todas: mapOrders.length,
-    porVerificar: mapUrgent.length,
-    porCobrar: mapDelivered.length,
-    pagadas: mapPaid.length,
-  };
+  // Comandas con impresión fallida (marca roja + panel de impresión)
+  const failedPrints = mapOrders.filter((o) => o.print_status === 'failed' && o.status !== 'cancelado');
 
   const waiterOptions = useMemo(() => {
     const waiterMap = new Map<string, { ordersCount: number; tables: Set<number> }>();
@@ -247,6 +239,7 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
         quickTablesCount={tableNumbers.length}
         pendingBlockchainCount={pendingBlockchainCount}
         hasWsNotification={hasWsNotification}
+        failedPrintCount={failedPrints.length}
         orderIdQuery={orderIdQuery}
         waiterQuery={waiterQuery}
         onOpenOrderIdSearch={() => setIsOrderSearchModalOpen(true)}
@@ -281,8 +274,9 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
           showStats={showStats}
           activeFiltersCount={activeFiltersCount}
           hasWsNotification={hasWsNotification}
+          failedPrintsCount={failedPrints.length}
           onToggleStats={onToggleStats}
-          onOpenPrintMonitor={() => setIsPrintQueueOpen(true)}
+          onOpenPrintMonitor={() => setIsPrintMonitorOpen(true)}
           onOpenBrebPanel={() => onOpenBrebPanel && onOpenBrebPanel()}
           onClearFilters={onClearFilters}
         />
@@ -302,16 +296,9 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
             />
           </div>
 
-          <ComandasFeedPanel
-            orders={allOrders}
-            counts={panelCounts}
-            filterStatus={filterStatus}
-            onFilterStatusChange={onFilterStatusChange}
-            onSelectTable={handleDesktopTableSelect}
-            onViewDetail={(orderId) => setSelectedOrderIdForDetail(orderId)}
-            onOpenCheckout={onOpenCheckout}
-            onConfirmPayment={onConfirmPayment}
-            onRejectPayment={onRejectPayment}
+          <PrintsSidePanel
+            failedPrints={failedPrints}
+            onOpenPrintMonitor={() => setIsPrintMonitorOpen(true)}
           />
         </main>
       </div>
@@ -338,47 +325,6 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
             </div>
             <div className="flex-1 overflow-y-auto p-4 lg:p-6">
               <StatisticsCard stats={statsForCard} />
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Cola de impresión fallida (superposición) */}
-      {isPrintQueueOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          onClick={() => setIsPrintQueueOpen(false)}
-        >
-          <div
-            className="bg-slate-50 w-full max-w-3xl lg:max-w-4xl max-h-[88vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3 px-6 py-4 bg-white border-b border-slate-200 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-2xl">🖨️</div>
-                <div>
-                  <h3 className="font-black text-slate-800 text-lg leading-tight">Impresión</h3>
-                  <p className="text-xs text-slate-500">Cola de fallos y monitor de impresión</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsPrintMonitorOpen(true)}
-                  className="flex items-center gap-2 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 rounded-xl transition-colors shadow-sm"
-                >
-                  🖥️ Monitor
-                </button>
-                <button
-                  onClick={() => setIsPrintQueueOpen(false)}
-                  className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-100 text-slate-500 flex items-center justify-center shadow-sm transition-colors"
-                  aria-label="Cerrar"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 lg:p-6">
-              <FailedPrintQueue />
             </div>
           </div>
         </div>

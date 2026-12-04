@@ -11,6 +11,7 @@ interface CashierDesktopTopBarProps {
   showStats: boolean;
   activeFiltersCount: number;
   hasWsNotification: boolean;
+  failedPrintsCount: number;
   onToggleStats: () => void;
   onOpenPrintMonitor: () => void;
   onOpenBrebPanel: () => void;
@@ -22,6 +23,7 @@ export const CashierDesktopTopBar: React.FC<CashierDesktopTopBarProps> = ({
   showStats,
   activeFiltersCount,
   hasWsNotification,
+  failedPrintsCount,
   onToggleStats,
   onOpenPrintMonitor,
   onOpenBrebPanel,
@@ -70,11 +72,16 @@ export const CashierDesktopTopBar: React.FC<CashierDesktopTopBarProps> = ({
 
       <button
         onClick={onOpenPrintMonitor}
-        className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-sm font-bold transition-colors"
+        className="relative flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-sm font-bold transition-colors"
         title="Impresión"
       >
         <MdPrint size={18} />
         <span className="hidden lg:inline">Impresión</span>
+        {failedPrintsCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center border-2 border-white shadow">
+            {failedPrintsCount}
+          </span>
+        )}
       </button>
 
       <button

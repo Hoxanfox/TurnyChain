@@ -33,6 +33,7 @@ interface CashierDesktopSidebarProps {
   quickTablesCount: number;
   pendingBlockchainCount: number;
   hasWsNotification: boolean;
+  failedPrintCount: number;
   orderIdQuery: string;
   waiterQuery: string;
   onOpenOrderIdSearch: () => void;
@@ -56,10 +57,11 @@ interface SidebarItemProps {
   onClick: () => void;
   isActive?: boolean;
   badge?: number;
+  badgeClass?: string;
   accent?: string;
 }
 
-const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isActive = false, badge, accent = 'text-slate-300' }) => (
+const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isActive = false, badge, badgeClass = 'bg-indigo-500 text-white', accent = 'text-slate-300' }) => (
   <button
     onClick={onClick}
     title={text}
@@ -72,7 +74,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({ icon, text, onClick, isActive
     <span className="w-6 flex justify-center text-xl shrink-0">{icon}</span>
     <span className="text-sm font-semibold truncate">{text}</span>
     {badge !== undefined && badge > 0 && (
-      <span className={`ml-auto text-xs px-2 py-0.5 rounded-full font-black ${isActive ? 'bg-white text-indigo-700' : 'bg-indigo-500 text-white'}`}>
+      <span className={`ml-auto text-xs px-2 py-0.5 rounded-full font-black ${isActive ? 'bg-white text-indigo-700' : badgeClass}`}>
         {badge}
       </span>
     )}
@@ -85,6 +87,7 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
   quickTablesCount,
   pendingBlockchainCount,
   hasWsNotification,
+  failedPrintCount,
   orderIdQuery,
   waiterQuery,
   onOpenOrderIdSearch,
@@ -160,7 +163,7 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
             <SidebarItem icon={<MdMenuBook />} text="Cuaderno Asistencias" onClick={() => run(onOpenAttendanceModal)} />
             <SidebarItem icon={<MdSmartphone />} text="Notificaciones BREB" onClick={() => run(onOpenBrebPanel)} badge={hasWsNotification ? 1 : undefined} />
             <SidebarItem icon={<MdMap />} text="Editar Plano de Mesas" onClick={() => run(onOpenLayoutEditor)} accent="text-amber-300" />
-            <SidebarItem icon={<MdPrint />} text="Monitor de Impresión" onClick={() => run(onOpenPrintMonitor)} />
+            <SidebarItem icon={<MdPrint />} text="Monitor de Impresión" onClick={() => run(onOpenPrintMonitor)} badge={failedPrintCount} badgeClass="bg-red-500 text-white" />
           </div>
 
           <div className="space-y-1">
