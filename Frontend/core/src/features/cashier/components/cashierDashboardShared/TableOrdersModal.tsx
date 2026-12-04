@@ -235,7 +235,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
           </div>
 
           {/* Lista de órdenes */}
-          <div className="flex-1 overflow-hidden flex flex-col text-gray-900">
+          <div className="flex-1 overflow-y-auto lg:overflow-hidden lg:flex lg:flex-col text-gray-900">
             {filteredOrders.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center">
@@ -244,19 +244,19 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative flex-1 min-h-0">
+              <div className="relative lg:flex-1 lg:min-h-0">
                 <button
                   onClick={() => scrollCarousel(-1)}
-                  className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center justify-center transition-colors"
+                  className="hidden lg:flex absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 items-center justify-center transition-colors"
                   aria-label="Anterior"
                 >
                   ◀
                 </button>
-                <div ref={carouselRef} className="h-full flex items-stretch gap-4 overflow-x-auto px-12 py-2 snap-x snap-mandatory scroll-smooth">
+                <div ref={carouselRef} className="flex flex-col gap-4 p-4 lg:h-full lg:flex-row lg:items-stretch lg:overflow-x-auto lg:px-12 lg:py-2 lg:snap-x lg:snap-mandatory lg:scroll-smooth">
                 {groupedFilteredOrders.map((group) => (
                   <div
                     key={group.root.id}
-                    className={`shrink-0 w-[300px] sm:w-[340px] lg:w-[380px] snap-start rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow ${
+                    className={`lg:shrink-0 lg:w-[400px] lg:snap-start rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow ${
                       group.isLinkedGroup
                         ? 'bg-white border-indigo-200'
                         : 'bg-white border-slate-200'
@@ -376,6 +376,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 <OrderGridView
                                   orders={[member]}
                                   highlightOrderId={highlightOrderId}
+                                  gridClassName="grid grid-cols-1 gap-3"
                                   renderActions={(order) => (
                                     <div className="space-y-2">
                                       {(() => {
@@ -557,6 +558,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                         <OrderGridView
                           orders={group.members}
                           highlightOrderId={highlightOrderId}
+                          gridClassName="grid grid-cols-1 gap-3"
                           renderActions={(order) => (
                             <div className="space-y-2">
                               {(() => {
@@ -737,7 +739,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </div>
                 <button
                   onClick={() => scrollCarousel(1)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 flex items-center justify-center transition-colors"
+                  className="hidden lg:flex absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 items-center justify-center transition-colors"
                   aria-label="Siguiente"
                 >
                   ▶

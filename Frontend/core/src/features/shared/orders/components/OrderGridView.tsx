@@ -17,9 +17,10 @@ interface OrderGridViewProps {
   orders: Order[];
   renderActions: (order: Order) => React.ReactNode;
   highlightOrderId?: string | null;
+  gridClassName?: string;
 }
 
-const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, highlightOrderId = null }) => {
+const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, highlightOrderId = null, gridClassName = 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4' }) => {
   const highlightRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,7 +61,7 @@ const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, hi
   }, [highlightOrderId, orders]);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4" style={{ colorScheme: 'light' }}>
+    <div className={gridClassName} style={{ colorScheme: 'light' }}>
       {Array.isArray(orders) &&
         orders.map((order) => (
           <div
