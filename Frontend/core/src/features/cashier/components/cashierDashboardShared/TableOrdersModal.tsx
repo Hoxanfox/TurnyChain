@@ -178,7 +178,8 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
         <div className="bg-gradient-to-br from-purple-50 to-blue-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
           {/* Header */}
           <div className="bg-gradient-to-r from-purple-600 to-blue-600 text-white p-4 shadow-lg">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+            <div className="flex items-center justify-between gap-3 lg:flex-1">
               <div className="flex items-center gap-3">
                 <span className="text-3xl">🪑</span>
                 <div>
@@ -204,7 +205,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
             </div>
 
             {/* Estadísticas rápidas */}
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:w-[560px] shrink-0 gap-2">
               <div className="bg-white/20 rounded-lg p-2 text-center">
                 <p className="text-2xl font-bold text-white">{formatMoney(totalAmount)}</p>
                 <p className="text-xs text-white/90">Total</p>
@@ -217,15 +218,16 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 <p className="text-2xl font-bold text-white">{pendingCount}</p>
                 <p className="text-xs text-white/90">Por Verificar</p>
               </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center col-span-3 sm:col-span-1">
+              <div className="bg-white/20 rounded-lg p-2 text-center">
                 <p className="text-2xl font-bold text-white">{paidCount}</p>
                 <p className="text-xs text-white/90">Pagadas</p>
               </div>
               {cancelledCount > 0 && (
-                <div className="bg-red-500/40 rounded-lg p-2 text-center col-span-3 mt-1">
+                <div className="bg-red-500/40 rounded-lg p-2 text-center col-span-2 sm:col-span-4 mt-1">
                   <p className="text-lg font-bold text-white">{cancelledCount} ❌ Cancelada{cancelledCount !== 1 ? 's' : ''}</p>
                 </div>
               )}
+            </div>
             </div>
           </div>
 
@@ -292,7 +294,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
                 {groupedFilteredOrders.map((group, groupIndex) => (
                   <div
                     key={group.root.id}

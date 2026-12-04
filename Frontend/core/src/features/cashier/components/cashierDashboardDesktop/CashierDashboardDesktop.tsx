@@ -278,14 +278,9 @@ export const CashierDashboardDesktop: React.FC<CashierDashboardDesktopProps> = (
 
         <CashierDesktopTopBar
           onToggleSidebar={() => setIsSidebarOpen(true)}
-          porVerificarCount={panelCounts.porVerificar}
-          porCobrarCount={panelCounts.porCobrar}
-          pagadasCount={panelCounts.pagadas}
-          filterStatus={filterStatus}
           showStats={showStats}
           activeFiltersCount={activeFiltersCount}
           hasWsNotification={hasWsNotification}
-          onQuickFilter={(status) => onFilterStatusChange(filterStatus === status ? 'all' : status)}
           onToggleStats={onToggleStats}
           onOpenPrintMonitor={() => setIsPrintQueueOpen(true)}
           onOpenBrebPanel={() => onOpenBrebPanel && onOpenBrebPanel()}
