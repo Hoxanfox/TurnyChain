@@ -37,7 +37,7 @@ const QRModal: React.FC<QRModalProps> = ({ onClose }) => {
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden animate-fadeIn relative">
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto animate-fadeIn relative">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 bg-gray-100 text-gray-500 hover:text-red-500 hover:bg-red-50 p-2 rounded-full transition-colors z-10"
@@ -62,7 +62,7 @@ const QRModal: React.FC<QRModalProps> = ({ onClose }) => {
               <img 
                 src={getFullUrl(qrCodePath)} 
                 alt="QR Code" 
-                className="w-full max-w-[250px] h-auto object-contain rounded-lg"
+                className="max-w-full max-h-[50vh] w-auto h-auto object-contain rounded-lg"
               />
             ) : (
               <div className="text-center text-gray-400">

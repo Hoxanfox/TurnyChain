@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
 import { QuickProofView } from './QuickProofView';
-import { StationPrintModal } from './StationPrintModal';
 import { formatMoney } from '../../../../utils/formatUtils';
 import { PrintMonitorModal } from './PrintMonitorModal';
 import { FailedPrintModal } from './FailedPrintModal';
@@ -49,10 +48,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const isPorCobrarStatus = (status: string) => status === 'entregado' || status === 'pendiente_aprobacion';
   const isPayableStatus = (status: string) => status === 'por_verificar' || isPorCobrarStatus(status);
 
-  const handlePrintByStation = (orderId: string) => {
-    setStationPrintOrderId(orderId);
-  };
-
   const handleCancelOrder = (orderId: string) => {
     if (!window.confirm('¿Seguro que deseas cancelar esta orden? Esta acción no se puede deshacer fácilmente.')) {
       return;
@@ -78,7 +73,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
   const [selectedProofOrder, setSelectedProofOrder] = useState<ProofModalState | null>(null);
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
-  const [stationPrintOrderId, setStationPrintOrderId] = useState<string | null>(null);
   const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
   const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
 
@@ -483,12 +477,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                     >
                                       🖨️ Reintentar Impresión
                                     </button>
-                                    <button
-                                      onClick={() => handlePrintByStation(order.id)}
-                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
-                                    >
-                                      🖨️ Imprimir por Estaciones (incluye Caja)
-                                    </button>
                                     {order.status !== 'cancelado' && (
                                       <button
                                         onClick={() => handleCancelOrder(order.id)}
@@ -616,12 +604,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                     >
                                       🖨️ Reintentar Impresión
                                     </button>
-                                    <button
-                                      onClick={() => handlePrintByStation(order.id)}
-                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
-                                    >
-                                      🖨️ Imprimir por Estaciones (incluye Caja)
-                                    </button>
                                     {order.status !== 'cancelado' && (
                                       <button
                                         onClick={() => handleCancelOrder(order.id)}
@@ -660,13 +642,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
         onClose={() => setIsPrintMonitorOpen(false)}
         orders={orders}
         onRetryPrint={onRetryPrint}
-      />
-
-      {/* Modal de Impresión por Estación */}
-      <StationPrintModal
-        isOpen={stationPrintOrderId !== null}
-        orderId={stationPrintOrderId}
-        onClose={() => setStationPrintOrderId(null)}
       />
 
       {/* Modal de Comprobante */}
