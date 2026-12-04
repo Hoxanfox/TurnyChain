@@ -5,6 +5,7 @@ import { QuickProofView } from './QuickProofView';
 import { StationPrintModal } from './StationPrintModal';
 import { formatMoney } from '../../../../utils/formatUtils';
 import { PrintMonitorModal } from './PrintMonitorModal';
+import { FailedPrintModal } from './FailedPrintModal';
 
 interface ProofModalState {
   order: Order;
@@ -79,6 +80,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
   const [stationPrintOrderId, setStationPrintOrderId] = useState<string | null>(null);
   const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
+  const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
 
   // Carrusel horizontal de comandas
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -377,191 +379,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                   orders={[member]}
                                   highlightOrderId={highlightOrderId}
                                   gridClassName="grid grid-cols-1 gap-3"
-                                  renderActions={(order) => (
-                                    <div className="space-y-2">
-                                      {(() => {
-                                        const statusVisual = getStatusVisual(order.status);
-                                        const childCount = childCountMap[order.id] || 0;
-                                        const hasGroupContext = !!order.parent_order_id || childCount > 0;
-                                        return (
-                                          <div className="space-y-2">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                              <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
-                                                <span>{statusVisual.icon}</span>
-                                                <span>{statusVisual.label}</span>
-                                              </span>
-                                              {order.parent_order_id && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                                  ↳ Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
-                                                </span>
-                                              )}
-                                              {childCount > 0 && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                                  🔗 {childCount} adicional(es)
-                                                </span>
-                                              )}
-                                              {!hasGroupContext && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-                                                  Comanda individual
-                                                </span>
-                                              )}
-                                            </div>
-                                          </div>
-                                        );
-                                      })()}
-
-                                      {order.status === 'por_verificar' ? (
-                                        <>
-                                          <button
-                                            onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                            className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-xl">🔍</span>
-                                            <span>Ver Comprobante</span>
-                                          </button>
-                                          <div className="grid grid-cols-2 gap-2">
-                                            <button
-                                              onClick={() => onConfirmPayment(order.id)}
-                                              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-md transition-all"
-                                            >
-                                              ✓ Confirmar
-                                            </button>
-                                            <button
-                                              onClick={() => onRejectPayment(order.id)}
-                                              className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md transition-all"
-                                            >
-                                              ✕ Rechazar
-                                            </button>
-                                          </div>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                          >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
-                                          </button>
-                                        </>
-                                      ) : order.status === 'pagado' ? (
-                                        <>
-                                          <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                            ✓ Pagado Completamente
-                                          </div>
-                                          <div className="grid grid-cols-1 gap-2">
-                                            <button
-                                              onClick={() => onViewDetail(order.id)}
-                                              className="px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                            >
-                                              <span className="text-xl">📋</span>
-                                              <span>Ver Detalle</span>
-                                            </button>
-
-                                            <button
-                                              onClick={() => handlePrintByStation(order.id)}
-                                              className="px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                            >
-                                              🖨️ Imprimir por Estaciones (incluye Caja)
-                                            </button>
-                                          </div>
-                                        </>
-                                      ) : order.status === 'cancelado' ? (
-                                        <div className="space-y-2">
-                                          <div className="bg-red-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                            ❌ Orden Cancelada
-                                          </div>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                        </div>
-                                      ) : isPorCobrarStatus(order.status) ? (
-                                        <div className="space-y-2">
-                                          <button
-                                            onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
-                                            className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold shadow-md transition-all"
-                                          >
-                                            💰 Cobrar y Marcar Pagado
-                                          </button>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                          >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
-                                          </button>
-                                          <button
-                                            onClick={() => handleCancelOrder(order.id)}
-                                            className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                          >
-                                            ❌ Cancelar Orden
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <div className="space-y-2">
-                                          <select
-                                            onChange={(e) => onStatusChange(order.id, e.target.value)}
-                                            value={order.status}
-                                            className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold text-gray-800 bg-white"
-                                          >
-                                            <option value="pendiente_aprobacion">⏳ Pendiente</option>
-                                            <option value="recibido">📥 Recibido</option>
-                                            <option value="en_preparacion">👨‍🍳 En Preparación</option>
-                                            <option value="listo_para_servir">🍽️ Listo para Servir</option>
-                                            <option value="entregado">✅ Entregado</option>
-                                            <option value="pagado">💰 Pagado</option>
-                                          </select>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                          >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
-                                          </button>
-                                          <button
-                                            onClick={() => handleCancelOrder(order.id)}
-                                            className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                          >
-                                            ❌ Cancelar Orden
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2">
-                        <OrderGridView
-                          orders={group.members}
-                          highlightOrderId={highlightOrderId}
-                          gridClassName="grid grid-cols-1 gap-3"
-                          renderActions={(order) => (
-                            <div className="space-y-2">
-                              {(() => {
+                                  renderActions={(order) => {
                                 const statusVisual = getStatusVisual(order.status);
                                 const childCount = childCountMap[order.id] || 0;
                                 const hasGroupContext = !!order.parent_order_id || childCount > 0;
@@ -574,12 +392,12 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                       </span>
                                       {order.parent_order_id && (
                                         <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                          ↳ Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                          🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
                                         </span>
                                       )}
                                       {childCount > 0 && (
                                         <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                          🔗 {childCount} adicional(es)
+                                          ＋ {childCount} adicional(es)
                                         </span>
                                       )}
                                       {!hasGroupContext && (
@@ -588,147 +406,233 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                         </span>
                                       )}
                                     </div>
-                                  </div>
-                                );
-                              })()}
 
-                              {order.status === 'por_verificar' ? (
-                                <>
-                                  <button
-                                    onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                    className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-xl">🔍</span>
-                                    <span>Ver Comprobante</span>
-                                  </button>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                      onClick={() => onConfirmPayment(order.id)}
-                                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-md transition-all"
-                                    >
-                                      ✓ Confirmar
-                                    </button>
-                                    <button
-                                      onClick={() => onRejectPayment(order.id)}
-                                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md transition-all"
-                                    >
-                                      ✕ Rechazar
-                                    </button>
-                                  </div>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                </>
-                              ) : order.status === 'pagado' ? (
-                                <>
-                                  <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                    ✓ Pagado Completamente
-                                  </div>
-                                  <div className="grid grid-cols-1 gap-2">
+                                    {order.status === 'por_verificar' && (
+                                      <>
+                                        <button
+                                          onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
+                                          className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                        >
+                                          <span className="text-xl">🧾</span>
+                                          <span>Ver Comprobante</span>
+                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <button
+                                            onClick={() => onConfirmPayment(order.id)}
+                                            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold transition-colors"
+                                          >
+                                            ✓ Confirmar
+                                          </button>
+                                          <button
+                                            onClick={() => onRejectPayment(order.id)}
+                                            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold transition-colors"
+                                          >
+                                            ✕ Rechazar
+                                          </button>
+                                        </div>
+                                      </>
+                                    )}
+
+                                    {isPorCobrarStatus(order.status) && (
+                                      <button
+                                        onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
+                                        className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold transition-colors"
+                                      >
+                                        💰 Cobrar y Marcar Pagado
+                                      </button>
+                                    )}
+
+                                    {order.status === 'pagado' && (
+                                      <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        ✓ Pagado Completamente
+                                      </div>
+                                    )}
+
+                                    {order.status === 'cancelado' && (
+                                      <div className="bg-red-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        🚫 Orden Cancelada
+                                      </div>
+                                    )}
+
+                                    {!['por_verificar', 'pagado', 'cancelado'].includes(order.status) && !isPorCobrarStatus(order.status) && (
+                                      <select
+                                        value={order.status}
+                                        onChange={(e) => onStatusChange(order.id, e.target.value)}
+                                        className="w-full px-4 py-2.5 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-semibold text-gray-800 bg-white"
+                                      >
+                                        <option value="pendiente_aprobacion">⏳ Pendiente</option>
+                                        <option value="recibido">📥 Recibido</option>
+                                        <option value="en_preparacion">🍳 En Preparación</option>
+                                        <option value="listo_para_servir">🍽️ Listo para Servir</option>
+                                        <option value="entregado">✓ Entregado</option>
+                                        <option value="pagado">💰 Pagado</option>
+                                      </select>
+                                    )}
+
+                                    {/* Acciones comunes en todos los estados */}
                                     <button
                                       onClick={() => onViewDetail(order.id)}
-                                      className="px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                      className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                     >
-                                      <span className="text-xl">📋</span>
-                                      <span>Ver Detalle</span>
+                                      <span className="text-lg">📋</span>
+                                      <span>Ver Detalle Completo</span>
                                     </button>
-
+                                    <button
+                                      onClick={() => setRetryPrintOrder(order)}
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
+                                    >
+                                      🖨️ Reintentar Impresión
+                                    </button>
                                     <button
                                       onClick={() => handlePrintByStation(order.id)}
-                                      className="px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
                                     >
                                       🖨️ Imprimir por Estaciones (incluye Caja)
                                     </button>
+                                    {order.status !== 'cancelado' && (
+                                      <button
+                                        onClick={() => handleCancelOrder(order.id)}
+                                        className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-colors border border-red-200"
+                                      >
+                                        ❌ Cancelar Orden
+                                      </button>
+                                    )}
                                   </div>
-                                </>
-                              ) : order.status === 'cancelado' ? (
-                                <div className="space-y-2">
-                                  <div className="bg-red-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                    ❌ Orden Cancelada
-                                  </div>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                </div>
-                              ) : isPorCobrarStatus(order.status) ? (
-                                <div className="space-y-2">
-                                  <button
-                                    onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
-                                    className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold shadow-md transition-all"
-                                  >
-                                    💰 Cobrar y Marcar Pagado
-                                  </button>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                  <button
-                                    onClick={() => handleCancelOrder(order.id)}
-                                    className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                  >
-                                    ❌ Cancelar Orden
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="space-y-2">
-                                  <select
-                                    onChange={(e) => onStatusChange(order.id, e.target.value)}
-                                    value={order.status}
-                                    className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold text-gray-800 bg-white"
-                                  >
-                                    <option value="pendiente_aprobacion">⏳ Pendiente</option>
-                                    <option value="recibido">📥 Recibido</option>
-                                    <option value="en_preparacion">👨‍🍳 En Preparación</option>
-                                    <option value="listo_para_servir">🍽️ Listo para Servir</option>
-                                    <option value="entregado">✅ Entregado</option>
-                                    <option value="pagado">💰 Pagado</option>
-                                  </select>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                  <button
-                                    onClick={() => handleCancelOrder(order.id)}
-                                    className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                  >
-                                    ❌ Cancelar Orden
-                                  </button>
-                                </div>
-                              )}
+                                );
+                              }}
+                                />
+                              </div>
                             </div>
-                          )}
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2">
+                        <OrderGridView
+                          orders={group.members}
+                          highlightOrderId={highlightOrderId}
+                          gridClassName="grid grid-cols-1 gap-3"
+                          renderActions={(order) => {
+                                const statusVisual = getStatusVisual(order.status);
+                                const childCount = childCountMap[order.id] || 0;
+                                const hasGroupContext = !!order.parent_order_id || childCount > 0;
+                                return (
+                                  <div className="space-y-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
+                                        <span>{statusVisual.icon}</span>
+                                        <span>{statusVisual.label}</span>
+                                      </span>
+                                      {order.parent_order_id && (
+                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                                          🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                        </span>
+                                      )}
+                                      {childCount > 0 && (
+                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                          ＋ {childCount} adicional(es)
+                                        </span>
+                                      )}
+                                      {!hasGroupContext && (
+                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
+                                          Comanda individual
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {order.status === 'por_verificar' && (
+                                      <>
+                                        <button
+                                          onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
+                                          className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                        >
+                                          <span className="text-xl">🧾</span>
+                                          <span>Ver Comprobante</span>
+                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <button
+                                            onClick={() => onConfirmPayment(order.id)}
+                                            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold transition-colors"
+                                          >
+                                            ✓ Confirmar
+                                          </button>
+                                          <button
+                                            onClick={() => onRejectPayment(order.id)}
+                                            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold transition-colors"
+                                          >
+                                            ✕ Rechazar
+                                          </button>
+                                        </div>
+                                      </>
+                                    )}
+
+                                    {isPorCobrarStatus(order.status) && (
+                                      <button
+                                        onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
+                                        className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold transition-colors"
+                                      >
+                                        💰 Cobrar y Marcar Pagado
+                                      </button>
+                                    )}
+
+                                    {order.status === 'pagado' && (
+                                      <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        ✓ Pagado Completamente
+                                      </div>
+                                    )}
+
+                                    {order.status === 'cancelado' && (
+                                      <div className="bg-red-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        🚫 Orden Cancelada
+                                      </div>
+                                    )}
+
+                                    {!['por_verificar', 'pagado', 'cancelado'].includes(order.status) && !isPorCobrarStatus(order.status) && (
+                                      <select
+                                        value={order.status}
+                                        onChange={(e) => onStatusChange(order.id, e.target.value)}
+                                        className="w-full px-4 py-2.5 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-semibold text-gray-800 bg-white"
+                                      >
+                                        <option value="pendiente_aprobacion">⏳ Pendiente</option>
+                                        <option value="recibido">📥 Recibido</option>
+                                        <option value="en_preparacion">🍳 En Preparación</option>
+                                        <option value="listo_para_servir">🍽️ Listo para Servir</option>
+                                        <option value="entregado">✓ Entregado</option>
+                                        <option value="pagado">💰 Pagado</option>
+                                      </select>
+                                    )}
+
+                                    {/* Acciones comunes en todos los estados */}
+                                    <button
+                                      onClick={() => onViewDetail(order.id)}
+                                      className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                    >
+                                      <span className="text-lg">📋</span>
+                                      <span>Ver Detalle Completo</span>
+                                    </button>
+                                    <button
+                                      onClick={() => setRetryPrintOrder(order)}
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
+                                    >
+                                      🖨️ Reintentar Impresión
+                                    </button>
+                                    <button
+                                      onClick={() => handlePrintByStation(order.id)}
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
+                                    >
+                                      🖨️ Imprimir por Estaciones (incluye Caja)
+                                    </button>
+                                    {order.status !== 'cancelado' && (
+                                      <button
+                                        onClick={() => handleCancelOrder(order.id)}
+                                        className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-colors border border-red-200"
+                                      >
+                                        ❌ Cancelar Orden
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              }}
                         />
                       </div>
                     )}
@@ -750,6 +654,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
         </div>
       </div>
 
+      <FailedPrintModal order={retryPrintOrder} onClose={() => setRetryPrintOrder(null)} />
       <PrintMonitorModal
         isOpen={isPrintMonitorOpen}
         onClose={() => setIsPrintMonitorOpen(false)}
