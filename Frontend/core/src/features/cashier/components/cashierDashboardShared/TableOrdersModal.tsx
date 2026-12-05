@@ -210,7 +210,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
           </div>
 
           {/* Lista de órdenes */}
-          <div className="flex-1 overflow-y-auto lg:overflow-hidden lg:flex lg:flex-col text-gray-900">
+          <div className="flex-1 overflow-y-auto text-gray-900">
             {filteredOrders.length === 0 ? (
               <div className="flex items-center justify-center h-full">
                 <div className="text-center">
