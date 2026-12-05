@@ -160,14 +160,21 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
   const ORDER_PAGE_SIZE = 2;
 
+  // En tablet/escritorio el grupo mas reciente va primero (orden descendente).
+  // En movil se mantiene el orden ascendente actual del listado vertical.
+  const displayedGroups = useMemo(
+    () => (isDesktop ? [...groupedFilteredOrders].reverse() : groupedFilteredOrders),
+    [groupedFilteredOrders, isDesktop]
+  );
+
   // Paginas de 2 grupos: nunca mas de 2 columnas x 1 fila visibles.
   const orderPages = useMemo(() => {
     const pages: Array<typeof groupedFilteredOrders> = [];
-    for (let index = 0; index < groupedFilteredOrders.length; index += ORDER_PAGE_SIZE) {
-      pages.push(groupedFilteredOrders.slice(index, index + ORDER_PAGE_SIZE));
+    for (let index = 0; index < displayedGroups.length; index += ORDER_PAGE_SIZE) {
+      pages.push(displayedGroups.slice(index, index + ORDER_PAGE_SIZE));
     }
     return pages;
-  }, [groupedFilteredOrders]);
+  }, [displayedGroups]);
 
   const safePage = Math.min(page, Math.max(0, orderPages.length - 1));
 
@@ -527,7 +534,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
     setFilterTab('all');
 
-    const highlightedGroupIndex = groupedFilteredOrders.findIndex((group) =>
+    const highlightedGroupIndex = displayedGroups.findIndex((group) =>
       group.members.some((member) => member.id === highlightOrderId)
     );
     if (highlightedGroupIndex >= 0) {
@@ -613,19 +620,41 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 >
                   {isDesktop ? (
                     <div className="flex min-h-0 flex-1 flex-col">
-                      <div className="relative min-h-0 flex-1 overflow-hidden">
+                      <div className="relative min-h-0 flex-1 overflow-hidden px-10">
+                        {orderPages.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setPage(safePage - 1)}
+                            disabled={safePage === 0}
+                            aria-label="Página anterior"
+                            className="absolute left-0 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-lg text-slate-600 shadow-md backdrop-blur transition-colors hover:bg-white hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-30"
+                          >
+                            ‹
+                          </button>
+                        )}
                         <div
                           className="flex h-full transition-transform duration-300 ease-out"
                           style={{ transform: `translateX(-${safePage * 100}%)` }}
                         >
                           {orderPages.map((pageGroups) => (
                             <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
-                              <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto pr-1">
+                              <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto">
                                 {pageGroups.map((group) => renderGroupCard(group))}
                               </div>
                             </div>
                           ))}
                         </div>
+                        {orderPages.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setPage(safePage + 1)}
+                            disabled={safePage >= orderPages.length - 1}
+                            aria-label="Página siguiente"
+                            className="absolute right-0 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-lg text-slate-600 shadow-md backdrop-blur transition-colors hover:bg-white hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-30"
+                          >
+                            ›
+                          </button>
+                        )}
                       </div>
 
                       {orderPages.length > 1 && (

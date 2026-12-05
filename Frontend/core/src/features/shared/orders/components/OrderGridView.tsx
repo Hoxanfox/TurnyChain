@@ -88,8 +88,23 @@ const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, hi
               </div>
             )}
 
-            <div className="flex justify-between items-center mb-2">
-              <p className="font-bold text-lg text-gray-900">Mesa: {order.table_number}</p>
+            <div className="flex justify-between items-center gap-2 mb-2">
+              <div className="min-w-0">
+                {order.order_type === 'llevar' ? (
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate font-bold text-lg text-gray-900">
+                      {order.customer_name || 'Para llevar'}
+                    </p>
+                    {order.customer_name && (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                        Para llevar
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="font-bold text-lg text-gray-900">Mesa: {order.table_number}</p>
+                )}
+              </div>
               {(() => {
                 const cfg = STATUS_CONFIG[order.status] ?? {
                   label: order.status,
