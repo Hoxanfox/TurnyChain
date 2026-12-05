@@ -611,7 +611,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                 {remaining > 0 ? (
                   <>
-                    <div className="hidden lg:grid lg:grid-cols-2 gap-3">
+                    <div className="hidden md:grid md:grid-cols-2 gap-3">
                     <button
                       onClick={() => handleStartAddingPayment('efectivo')}
                       disabled={isSubmitting}
@@ -636,7 +636,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-xs text-slate-500">Nequi / BREB, con comprobante obligatorio</span>
                     </button>
                     </div>
-                    <p className="lg:hidden text-sm text-slate-500">
+                    <p className="md:hidden text-sm text-slate-500">
                       Pulsa <span className="font-semibold text-slate-700">Añadir pago</span> para registrar un cobro en efectivo o por transferencia.
                     </p>
                   </>
