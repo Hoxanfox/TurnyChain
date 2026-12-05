@@ -17,7 +17,6 @@ import { IconButton } from '../../../components/ui/IconButton';
 import { Label, MoneyInput } from '../../../components/ui/Fields';
 import { Badge } from '../../../components/ui/Badge';
 import { Banner, EmptyState, Spinner } from '../../../components/ui/Feedback';
-import { StepIndicator } from '../../../components/ui/StepIndicator';
 import { Modal } from '../../../components/ui/Modal';
 
 interface CheckoutModalProps {
@@ -669,28 +668,22 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
         ) : (
           /* VISTA SECUNDARIA: FORMULARIO AÑADIR PAGO */
           <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex items-center gap-3 px-5 py-3 border-b border-slate-200 shrink-0">
-              <IconButton
-                icon={<MdClose size={20} />}
-                label="Volver"
+            <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-200 shrink-0">
+              <button
+                type="button"
                 onClick={handleCancelAdding}
-              />
-              <h3 className="font-bold text-slate-800 capitalize">
+                aria-label="Volver"
+                title="Volver"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+              >
+                <MdClose size={18} />
+              </button>
+              <h3 className="text-sm font-bold text-slate-800 capitalize">
                 Añadir pago · {currentMethod === 'efectivo' ? 'Efectivo' : 'Transferencia'}
               </h3>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-5">
-              <StepIndicator
-                steps={[
-                  { label: 'Monto' },
-                  { label: 'Evidencia' },
-                  { label: 'Confirmación' },
-                ]}
-                current={addPaymentStep}
-                onStepClick={(index) => setAddPaymentStep(index as 0 | 1 | 2)}
-              />
-
               {addPaymentStep === 0 && (
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -912,14 +905,16 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-sm text-slate-500">Monto</span>
                       <span className="text-sm font-bold text-slate-800">{formatMoney(Number(currentAmount) || 0)}</span>
                     </div>
-                    <div className="flex items-center justify-between px-4 py-3">
-                      <span className="text-sm text-slate-500">Comprobante</span>
-                      {currentPreviewUrl ? (
-                        <img src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
-                      ) : (
-                        <span className="text-xs text-slate-400">Sin comprobante (opcional)</span>
-                      )}
-                    </div>
+                    {currentMethod === 'transferencia' && (
+                      <div className="flex items-center justify-between px-4 py-3">
+                        <span className="text-sm text-slate-500">Comprobante</span>
+                        {currentPreviewUrl ? (
+                          <img src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
+                        ) : (
+                          <span className="text-xs text-slate-400">Sin comprobante (opcional)</span>
+                        )}
+                      </div>
+                    )}
                     {currentMethod === 'transferencia' && (
                       <div className="flex items-center justify-between gap-3 px-4 py-3">
                         <span className="text-sm text-slate-500">Notificación BREB</span>
@@ -940,7 +935,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             {/* Navegación del wizard */}
             <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 flex items-center gap-3 shrink-0">
               {addPaymentStep > 0 ? (
-                <Button variant="secondary" onClick={() => setAddPaymentStep((addPaymentStep - 1) as 0 | 1 | 2)}>
+                <Button
+                  variant="secondary"
+                  onClick={() => setAddPaymentStep(addPaymentStep === 2 && currentMethod === 'efectivo' ? 0 : (addPaymentStep - 1) as 0 | 1 | 2)}
+                >
                   Volver
                 </Button>
               ) : (
@@ -954,7 +952,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   variant="primary"
                   className="flex-1"
                   disabled={addPaymentStep === 0 && (!currentAmount || Number(currentAmount) <= 0)}
-                  onClick={() => setAddPaymentStep((addPaymentStep + 1) as 0 | 1 | 2)}
+                  onClick={() => setAddPaymentStep(currentMethod === 'efectivo' ? 2 : 1)}
                 >
                   Continuar
                 </Button>
