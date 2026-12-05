@@ -180,16 +180,17 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
                 <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
               </div>
-              <button
-                onClick={onClose}
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
-                title="Cerrar"
-              >
-                ✕
-              </button>
             </div>
+            <button
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+              title="Cerrar"
+            >
+              ✕
+            </button>
+          </div>
 
-            <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
+          <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
               {([
                 { key: 'all', count: orders.length, title: 'Todas' },
                 { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
@@ -212,7 +213,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                   <span className="text-xs font-black leading-none">{tab.count}</span>
                 </button>
               ))}
-            </div>
             </div>
           </div>
 
