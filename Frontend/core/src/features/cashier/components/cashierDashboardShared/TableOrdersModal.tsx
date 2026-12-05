@@ -3,7 +3,6 @@ import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
 import { QuickProofView } from './QuickProofView';
 import { formatMoney } from '../../../../utils/formatUtils';
-import { PrintMonitorModal } from './PrintMonitorModal';
 import { FailedPrintModal } from './FailedPrintModal';
 
 interface ProofModalState {
@@ -42,7 +41,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   onOpenCheckout,
   onOpenCheckoutGroup,
   onCancelOrder,
-  onRetryPrint,
   highlightOrderId = null,
 }) => {
   const isPorCobrarStatus = (status: string) => status === 'entregado' || status === 'pendiente_aprobacion';
@@ -57,7 +55,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
   const [selectedProofOrder, setSelectedProofOrder] = useState<ProofModalState | null>(null);
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
-  const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
   const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
 
   // Carrusel horizontal de comandas
@@ -164,16 +161,24 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
       <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
         <div className="bg-slate-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
           {/* Cabecera compacta: mesa + pestañas + acciones */}
-          <div className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center gap-3 text-gray-900">
+          <div className="bg-white border-b border-slate-200 px-4 py-3 space-y-2.5 text-gray-900">
+            <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl">🪑</div>
               <div>
                 <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
                 <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
               </div>
+              <button
+                onClick={onClose}
+                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+                title="Cerrar"
+              >
+                ✕
+              </button>
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 rounded-xl p-1">
               {([
                 { key: 'all', label: `Todas (${orders.length})`, icon: '📋' },
                 { key: 'to_collect', label: `Cobrar (${toCollectCount})`, icon: '🧾' },
@@ -184,7 +189,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 <button
                   key={tab.key}
                   onClick={() => setFilterTab(tab.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                  className={`flex-1 min-w-[84px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                     filterTab === tab.key
                       ? 'bg-white text-indigo-700 shadow-sm'
                       : 'text-slate-500 hover:text-slate-700'
@@ -195,22 +200,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </button>
               ))}
             </div>
-
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                onClick={() => setIsPrintMonitorOpen(true)}
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
-                title="Monitoreo de impresión"
-              >
-                🖨️
-              </button>
-              <button
-                onClick={onClose}
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors"
-                title="Cerrar"
-              >
-                ✕
-              </button>
             </div>
           </div>
 
@@ -590,12 +579,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
       </div>
 
       <FailedPrintModal order={retryPrintOrder} onClose={() => setRetryPrintOrder(null)} />
-      <PrintMonitorModal
-        isOpen={isPrintMonitorOpen}
-        onClose={() => setIsPrintMonitorOpen(false)}
-        orders={orders}
-        onRetryPrint={onRetryPrint}
-      />
 
       {/* Modal de Comprobante */}
       {selectedProofOrder && (
