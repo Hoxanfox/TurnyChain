@@ -11,7 +11,7 @@ import PaymentItemsSelectionModal, {
   type ItemPaymentAllocation,
   type PaymentItemOption,
 } from './PaymentItemsSelectionModal';
-import TransferReceiptCard, { type ReceiptTransferInfo } from '../../shared/orders/components/TransferReceiptCard';
+import GenerateTransferReceiptButton, { type ReceiptTransferInfo } from '../../shared/orders/components/GenerateTransferReceiptButton';
 
 interface CheckoutModalProps {
   orderId: string;
@@ -788,9 +788,12 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     )}
                   </div>
 
-                  {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
-                    <div className="mb-4">
-                      <TransferReceiptCard
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-sm font-semibold text-gray-600">
+                      Comprobante (opcional)
+                    </label>
+                    {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
+                      <GenerateTransferReceiptButton
                         transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
                         amount={Number(currentAmount) || 0}
                         orderNumber={targetOrderIds.length > 1 ? `${targetOrderIds.length} comandas` : orderId}
@@ -799,12 +802,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         onGenerated={handleGeneratedReceipt}
                         onError={setError}
                       />
-                    </div>
-                  )}
-
-                  <label className="block text-sm font-semibold text-gray-600 mb-1">
-                    Comprobante (opcional)
-                  </label>
+                    )}
+                  </div>
                   <input
                     type="file"
                     accept="image/*"

@@ -39,6 +39,26 @@ const formatDateTime = (value?: string | Date | null) => {
   return date.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+// Limpia texto proveniente de correos/webhooks (la notificación BREB puede
+// traer HTML del correo): quita etiquetas, decodifica entidades básicas y
+// colapsa espacios para que no se dibuje "HTML raro" en el comprobante.
+function sanitizeText(value: string): string {
+  return value
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
 function roundedPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number) {
   const r = Math.min(radius, w / 2, h / 2);
   ctx.beginPath();
@@ -110,6 +130,17 @@ function drawRow(
  * Genera la imagen del comprobante de transferencia y la devuelve como File PNG.
  */
 export async function generateTransferReceiptImage(data: TransferReceiptData): Promise<File> {
+  // Saneado global de los datos antes de dibujar (evita HTML/entidades raras)
+  data = {
+    ...data,
+    bankName: data.bankName ? sanitizeText(data.bankName) : data.bankName,
+    sender: data.sender ? sanitizeText(data.sender) : data.sender,
+    orderNumber: data.orderNumber ? sanitizeText(data.orderNumber) : data.orderNumber,
+    cashierName: data.cashierName ? sanitizeText(data.cashierName) : data.cashierName,
+    transferReference: data.transferReference ? sanitizeText(data.transferReference) : data.transferReference,
+    rawText: data.rawText ? sanitizeText(data.rawText) : data.rawText,
+  };
+
   const canvas = document.createElement('canvas');
   canvas.width = CANVAS_WIDTH;
   canvas.height = CANVAS_HEIGHT;
