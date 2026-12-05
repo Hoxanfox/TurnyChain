@@ -4,7 +4,11 @@
 // Se abre/cierra con el botón hamburguesa de la barra superior (no es fijo).
 // =================================================================
 import React from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { logout, setActiveRole } from '../../../auth/authSlice';
+import type { AppDispatch, RootState } from '../../../../app/store';
+import type { UserRole } from '../../../../types/auth';
 import {
   MdSearch,
   MdPerson,
@@ -25,6 +29,7 @@ import {
   MdFileDownload,
   MdLink,
   MdInsights,
+  MdLogout,
 } from 'react-icons/md';
 
 interface CashierDesktopSidebarProps {
@@ -105,6 +110,14 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
   onExportReport,
 }) => {
   const navigate = useNavigate();
+  const dispatch = useDispatch<AppDispatch>();
+  const user = useSelector((state: RootState) => state.auth.user);
+  const roles = user?.roles?.length ? user.roles : user?.role ? [user.role] : [];
+
+  const handleLogout = () => {
+    dispatch(logout());
+    navigate('/login');
+  };
 
   // Cada acción cierra el panel para que no tape el área de trabajo
   const run = (action: () => void) => {
@@ -178,8 +191,35 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
           </div>
         </nav>
 
-        <div className="border-t border-white/10 p-4">
-          <p className="text-center text-xs text-slate-500 font-semibold">TurnyChain OS v1.0</p>
+        {/* Rol y sesión */}
+        <div className="border-t border-white/10 p-3 space-y-2">
+          {roles.length > 1 && (
+            <select
+              value={user?.role || roles[0]}
+              onChange={(event) => {
+                dispatch(setActiveRole(event.target.value as UserRole));
+                window.location.assign('/dashboard');
+              }}
+              className="w-full rounded-xl bg-white/10 border border-white/10 px-3 py-2.5 text-sm font-semibold text-white focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              aria-label="Cambiar rol"
+            >
+              {roles.map((role) => (
+                <option key={role} value={role} className="text-slate-800">
+                  {role[0].toUpperCase() + role.slice(1)}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-red-500/90 hover:bg-red-600 text-white font-semibold transition-colors"
+          >
+            <span className="w-6 flex justify-center text-xl shrink-0">
+              <MdLogout size={20} />
+            </span>
+            <span className="text-sm">Cerrar Sesión</span>
+          </button>
+          <p className="text-center text-xs text-slate-500 font-semibold pt-1">TurnyChain OS v1.0</p>
         </div>
       </aside>
     </>
