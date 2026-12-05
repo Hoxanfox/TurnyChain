@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useRef } from 'react';
-import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdCheck, MdImage, MdListAlt } from 'react-icons/md';
+import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdCheck, MdImage, MdListAlt, MdAdd } from 'react-icons/md';
 import { FaQrcode } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../../app/store';
@@ -53,6 +53,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [currentAmount, setCurrentAmount] = useState<number | ''>('');
   const [showItemSelection, setShowItemSelection] = useState(false);
   const [showPaymentsSummary, setShowPaymentsSummary] = useState(false);
+  const [showPaymentMethodPicker, setShowPaymentMethodPicker] = useState(false);
   const [addPaymentStep, setAddPaymentStep] = useState<0 | 1 | 2>(0);
   const [pendingItemAllocations, setPendingItemAllocations] = useState<ItemPaymentAllocation[]>([]);
   const [currentProofImage, setCurrentProofImage] = useState<File | null>(null);
@@ -605,10 +606,11 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             {/* Columna derecha: acciones de cobro */}
             <div className="flex-1 min-w-0 md:flex md:flex-col md:min-h-0">
               <div className="px-5 py-5 md:flex-1 md:min-h-0 md:overflow-y-auto">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Añadir pago</h3>
+                <h3 className="hidden md:block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Añadir pago</h3>
 
                 {remaining > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <>
+                    <div className="hidden md:grid md:grid-cols-2 gap-3">
                     <button
                       onClick={() => handleStartAddingPayment('efectivo')}
                       disabled={isSubmitting}
@@ -632,7 +634,11 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-base font-bold text-slate-800">Transferencia</span>
                       <span className="text-xs text-slate-500">Nequi / BREB, con comprobante obligatorio</span>
                     </button>
-                  </div>
+                    </div>
+                    <p className="md:hidden text-sm text-slate-500">
+                      Pulsa <span className="font-semibold text-slate-700">Añadir pago</span> para registrar un cobro en efectivo o por transferencia.
+                    </p>
+                  </>
                 ) : (
                   <Banner tone="success" title="Cuenta saldada">
                     El total está cubierto. Confirma para cerrar la cuenta.
@@ -649,23 +655,36 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
             </div>
 
-            {/* Confirmar (siempre visible) */}
+            {/* Acción principal (siempre visible) */}
             <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 space-y-2 shrink-0">
-              <Button
-                fullWidth
-                size="lg"
-                variant="primary"
-                loading={isSubmitting}
-                disabled={isSubmitting || remaining > 0}
-                icon={isSubmitting ? undefined : <MdCheck size={20} />}
-                onClick={handleSubmitAll}
-              >
-                {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
-              </Button>
-              {remaining > 0 && (
-                <p className="text-center text-xs text-slate-500">
-                  Faltan <span className="font-semibold text-slate-700">{formatMoney(remaining)}</span> por registrar
-                </p>
+              {remaining === 0 ? (
+                <Button
+                  fullWidth
+                  size="lg"
+                  variant="primary"
+                  loading={isSubmitting}
+                  disabled={isSubmitting}
+                  icon={isSubmitting ? undefined : <MdCheck size={20} />}
+                  onClick={handleSubmitAll}
+                >
+                  {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    fullWidth
+                    size="lg"
+                    variant="primary"
+                    icon={<MdAdd size={20} />}
+                    onClick={() => setShowPaymentMethodPicker(true)}
+                    disabled={isSubmitting}
+                  >
+                    Añadir pago
+                  </Button>
+                  <p className="text-center text-xs text-slate-500">
+                    Faltan <span className="font-semibold text-slate-700">{formatMoney(remaining)}</span> por registrar
+                  </p>
+                </>
               )}
             </div>
           </>
@@ -979,6 +998,50 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal: elegir forma de pago */}
+      <Modal
+        open={showPaymentMethodPicker}
+        onClose={() => setShowPaymentMethodPicker(false)}
+        title="Añadir pago"
+        subtitle={`Faltan ${formatMoney(remaining)} por registrar`}
+        size="md"
+      >
+        <div className="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setShowPaymentMethodPicker(false);
+              handleStartAddingPayment('efectivo');
+            }}
+            disabled={isSubmitting}
+            className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-5 min-h-[130px] text-center transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50"
+          >
+            <span className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <MdAttachMoney size={26} />
+            </span>
+            <span className="text-base font-bold text-slate-800">Efectivo</span>
+            <span className="text-xs text-slate-500">Registrar un pago en efectivo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowPaymentMethodPicker(false);
+              handleStartAddingPayment('transferencia');
+            }}
+            disabled={isSubmitting}
+            className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-5 min-h-[130px] text-center transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
+          >
+            <span className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <MdPhoneAndroid size={26} />
+            </span>
+            <span className="text-base font-bold text-slate-800">Transferencia</span>
+            <span className="text-xs text-slate-500">Nequi / BREB, con comprobante obligatorio</span>
+          </button>
+        </div>
+      </Modal>
+
       {/* Modal: detalle de pagos registrados */}
       <Modal
         open={showPaymentsSummary}
