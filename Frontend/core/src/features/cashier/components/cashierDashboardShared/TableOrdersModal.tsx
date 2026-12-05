@@ -68,6 +68,22 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
   const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
 
+  const [page, setPage] = useState(0);
+
+  // El carrusel de 2 columnas x 1 fila solo aplica en tablet/escritorio (>= 640px);
+  // el movil conserva el listado vertical de siempre.
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 640px)');
+    const handleChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
   const orderMatchesTab = (order: Order) => {
     if (filterTab === 'all') return true;
     if (filterTab === 'to_collect') return isPorCobrarStatus(order.status);
@@ -142,91 +158,29 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     })).filter((group) => groupMatchesTab(group.members));
   }, [orders, filterTab]);
 
+  const ORDER_PAGE_SIZE = 2;
+
+  // Paginas de 2 grupos: nunca mas de 2 columnas x 1 fila visibles.
+  const orderPages = useMemo(() => {
+    const pages: Array<typeof groupedFilteredOrders> = [];
+    for (let index = 0; index < groupedFilteredOrders.length; index += ORDER_PAGE_SIZE) {
+      pages.push(groupedFilteredOrders.slice(index, index + ORDER_PAGE_SIZE));
+    }
+    return pages;
+  }, [groupedFilteredOrders]);
+
+  const safePage = Math.min(page, Math.max(0, orderPages.length - 1));
+
   useEffect(() => {
-    if (!isOpen || !highlightOrderId) return;
+    setPage(0);
+  }, [filterTab]);
 
-    setFilterTab('all');
+  useEffect(() => {
+    setPage((current) => Math.min(current, Math.max(0, orderPages.length - 1)));
+  }, [orderPages.length]);
 
-    const timer = window.setTimeout(() => {
-      const target = document.getElementById(`order-card-${highlightOrderId}`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 180);
-
-    return () => window.clearTimeout(timer);
-  }, [isOpen, highlightOrderId]);
-
-  if (!isOpen || !tableNumber) return null;
-
-  return (
-    <>
-      <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
-        <div className="bg-slate-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
-          {/* Cabecera compacta: mesa + pestañas + acciones */}
-          <div className="bg-white border-b border-slate-200 px-4 py-3 space-y-2.5 text-gray-900">
-            <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl">🪑</div>
-              <div>
-                <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
-                <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
-              title="Cerrar"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="flex items-stretch justify-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
-              {([
-                { key: 'all', count: orders.length, title: 'Todas' },
-                { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
-                { key: 'pending', count: pendingCount, title: 'Por Verificar' },
-                { key: 'paid', count: paidCount, title: 'Pagadas' },
-                ...(cancelledCount > 0 ? [{ key: 'cancelled', count: cancelledCount, title: 'Canceladas' }] : []),
-              ] as { key: typeof filterTab; count: number; title: string }[]).map((tab) => (
-                <button
-                  key={tab.key}
-                  onClick={() => setFilterTab(tab.key)}
-                  title={tab.title}
-                  aria-label={tab.title}
-                  className={`flex flex-col lg:flex-row lg:items-center lg:gap-2 items-center justify-center gap-1 min-w-[62px] px-3 lg:px-4 py-2 rounded-2xl snap-start border transition-colors ${
-                    filterTab === tab.key
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
-                      : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'
-                  }`}
-                >
-                  <span className="leading-none">{FILTER_TAB_ICONS[tab.key]}</span>
-                  <span className="hidden lg:inline text-xs font-bold">{tab.title}</span>
-                  <span className="text-xs font-black leading-none">{tab.count}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Lista de órdenes */}
-          <div className="flex-1 overflow-y-auto text-gray-900">
-            {filteredOrders.length === 0 ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                  <p className="text-6xl mb-4">📭</p>
-                  <p className="text-gray-500 text-lg">No hay órdenes en esta categoría</p>
-                </div>
-              </div>
-            ) : (
-              <div className="p-3">
-                <div
-                  className="rounded-2xl border border-slate-200 bg-slate-100/80 p-3"
-                  style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '18px 18px' }}
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 items-start">
-                {groupedFilteredOrders.map((group) => (
-                  <div
+  const renderGroupCard = (group: (typeof groupedFilteredOrders)[number]) => (
+    <div
                     key={group.root.id}
                     className={`${
                       group.isLinkedGroup
@@ -566,8 +520,158 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
 
                   </div>
-                ))}
-                  </div>
+  );
+
+  useEffect(() => {
+    if (!isOpen || !highlightOrderId) return;
+
+    setFilterTab('all');
+
+    const highlightedGroupIndex = groupedFilteredOrders.findIndex((group) =>
+      group.members.some((member) => member.id === highlightOrderId)
+    );
+    if (highlightedGroupIndex >= 0) {
+      setPage(Math.floor(highlightedGroupIndex / ORDER_PAGE_SIZE));
+    }
+
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(`order-card-${highlightOrderId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, highlightOrderId]);
+
+  if (!isOpen || !tableNumber) return null;
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
+        <div className="bg-slate-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
+          {/* Cabecera compacta: mesa + pestañas + acciones */}
+          <div className="bg-white border-b border-slate-200 px-4 py-3 space-y-2.5 text-gray-900">
+            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl">🪑</div>
+              <div>
+                <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
+                <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+              title="Cerrar"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="flex items-stretch justify-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
+              {([
+                { key: 'all', count: orders.length, title: 'Todas' },
+                { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
+                { key: 'pending', count: pendingCount, title: 'Por Verificar' },
+                { key: 'paid', count: paidCount, title: 'Pagadas' },
+                ...(cancelledCount > 0 ? [{ key: 'cancelled', count: cancelledCount, title: 'Canceladas' }] : []),
+              ] as { key: typeof filterTab; count: number; title: string }[]).map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setFilterTab(tab.key)}
+                  title={tab.title}
+                  aria-label={tab.title}
+                  className={`flex flex-col lg:flex-row lg:items-center lg:gap-2 items-center justify-center gap-1 min-w-[62px] px-3 lg:px-4 py-2 rounded-2xl snap-start border transition-colors ${
+                    filterTab === tab.key
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+                      : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                  }`}
+                >
+                  <span className="leading-none">{FILTER_TAB_ICONS[tab.key]}</span>
+                  <span className="hidden lg:inline text-xs font-bold">{tab.title}</span>
+                  <span className="text-xs font-black leading-none">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Lista de órdenes */}
+          <div className={`flex-1 text-gray-900 ${isDesktop ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+            {filteredOrders.length === 0 ? (
+              <div className="flex items-center justify-center h-full">
+                <div className="text-center">
+                  <p className="text-6xl mb-4">📭</p>
+                  <p className="text-gray-500 text-lg">No hay órdenes en esta categoría</p>
+                </div>
+              </div>
+            ) : (
+              <div className={isDesktop ? 'p-3 h-full min-h-0' : 'p-3'}>
+                <div
+                  className={`rounded-2xl border border-slate-200 bg-slate-100/80 p-3 ${isDesktop ? 'h-full flex flex-col min-h-0' : ''}`}
+                  style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '18px 18px' }}
+                >
+                  {isDesktop ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div className="relative min-h-0 flex-1 overflow-hidden">
+                        <div
+                          className="flex h-full transition-transform duration-300 ease-out"
+                          style={{ transform: `translateX(-${safePage * 100}%)` }}
+                        >
+                          {orderPages.map((pageGroups) => (
+                            <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
+                              <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto pr-1">
+                                {pageGroups.map((group) => renderGroupCard(group))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {orderPages.length > 1 && (
+                        <div className="mt-3 flex shrink-0 items-center justify-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setPage(safePage - 1)}
+                            disabled={safePage === 0}
+                            aria-label="Página anterior"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            ‹
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {orderPages.map((pageGroups, index) => (
+                              <button
+                                key={pageGroups[0].root.id}
+                                type="button"
+                                onClick={() => setPage(index)}
+                                aria-label={`Página ${index + 1}`}
+                                className={`h-2 rounded-full transition-all ${
+                                  safePage === index ? 'w-5 bg-indigo-600' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span className="min-w-[64px] text-center text-xs font-semibold text-slate-500">
+                            {safePage * 2 + 1}–{Math.min(safePage * 2 + 2, groupedFilteredOrders.length)} de {groupedFilteredOrders.length}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPage(safePage + 1)}
+                            disabled={safePage >= orderPages.length - 1}
+                            aria-label="Página siguiente"
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            ›
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 items-start gap-3">
+                      {groupedFilteredOrders.map((group) => renderGroupCard(group))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
