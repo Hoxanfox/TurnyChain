@@ -535,9 +535,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
         {paymentState === 'summary' ? (
           /* VISTA PRINCIPAL: RESUMEN | ACCIONES (dos columnas en escritorio) */
-          <div className="flex flex-col lg:flex-row flex-1 min-h-0">
+          <>
+            <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden md:flex md:flex-row">
             {/* Columna izquierda: resumen de totales */}
-            <div className="lg:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 overflow-y-auto">
+            <div className="md:w-[380px] md:shrink-0 border-b md:border-b-0 md:border-r border-slate-200 md:overflow-y-auto">
               {/* Saldos */}
               <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -599,8 +600,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
 
             {/* Columna derecha: acciones de cobro */}
-            <div className="flex-1 min-w-0 flex flex-col min-h-0">
-              <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5">
+            <div className="flex-1 min-w-0 md:flex md:flex-col md:min-h-0">
+              <div className="px-5 py-5 md:flex-1 md:min-h-0 md:overflow-y-auto">
                 <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Añadir pago</h3>
 
                 {remaining > 0 ? (
@@ -642,27 +643,29 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 )}
               </div>
 
-              {/* Confirmar */}
-              <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 space-y-2 shrink-0">
-                <Button
-                  fullWidth
-                  size="lg"
-                  variant="primary"
-                  loading={isSubmitting}
-                  disabled={isSubmitting || remaining > 0}
-                  icon={isSubmitting ? undefined : <MdCheck size={20} />}
-                  onClick={handleSubmitAll}
-                >
-                  {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
-                </Button>
-                {remaining > 0 && (
-                  <p className="text-center text-xs text-slate-500">
-                    Faltan <span className="font-semibold text-slate-700">{formatMoney(remaining)}</span> por registrar
-                  </p>
-                )}
-              </div>
             </div>
-          </div>
+            </div>
+
+            {/* Confirmar (siempre visible) */}
+            <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 space-y-2 shrink-0">
+              <Button
+                fullWidth
+                size="lg"
+                variant="primary"
+                loading={isSubmitting}
+                disabled={isSubmitting || remaining > 0}
+                icon={isSubmitting ? undefined : <MdCheck size={20} />}
+                onClick={handleSubmitAll}
+              >
+                {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
+              </Button>
+              {remaining > 0 && (
+                <p className="text-center text-xs text-slate-500">
+                  Faltan <span className="font-semibold text-slate-700">{formatMoney(remaining)}</span> por registrar
+                </p>
+              )}
+            </div>
+          </>
         ) : (
           /* VISTA SECUNDARIA: FORMULARIO AÑADIR PAGO */
           <div className="flex flex-col flex-1 min-h-0">
