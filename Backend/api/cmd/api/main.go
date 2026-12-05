@@ -116,7 +116,8 @@ func main() {
 	authService := service.NewAuthService(userRepo, sessionRepo)
 	menuService := service.NewMenuService(menuRepo, wsHub)
 
-	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo)
+	settingService := service.NewSettingService(settingRepo, wsHub)
+	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo, settingService)
 	orderService := service.NewOrderService(orderRepo, tableRepo, menuRepo, ingredientRepo, accompanimentRepo, wsHub, blockchainService, kitchenTicketService, cashRegisterRepo, stockRepo)
 	invoiceService := service.NewInvoiceService(orderRepo)
 	inventoryReceiptService := service.NewInventoryReceiptService(inventoryReceiptRepo, wsHub)
@@ -129,7 +130,6 @@ func main() {
 	printerService := service.NewPrinterService(printerRepo)
 	backupService := service.NewBackupService(db, blockchainService)
 	cashRegisterService := service.NewCashRegisterService(cashRegisterRepo)
-	settingService := service.NewSettingService(settingRepo, wsHub)
 	bankTransferService := service.NewBankTransferService(bankTransferRepo)
 	employeeService := service.NewEmployeeService(employeeRepo)
 	attendanceService := service.NewAttendanceService(attendanceRepo, employeeRepo)

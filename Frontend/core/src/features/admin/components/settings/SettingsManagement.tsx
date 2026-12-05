@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { settingsAPI } from '../../../settings/api/settingsAPI';
 import type { Setting } from '../../../settings/api/settingsAPI';
+import { PrintCashierTicketToggle } from '../../../settings/components/PrintCashierTicketToggle';
 import { FaLock, FaUpload, FaImage, FaQrcode } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
 import { type RootState } from '../../../../app/store';
@@ -178,7 +179,12 @@ const SettingsManagement: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
+
+        {/* PRINT CASHIER TICKET (setting del servidor) */}
+        <div className="md:col-span-2">
+          <PrintCashierTicketToggle />
+        </div>
+
         {/* APP NAME CARD */}
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 md:col-span-2">
           <div className="flex items-center gap-3 mb-4">

@@ -23,6 +23,7 @@ import InventoryReceiptHistoryPage from './features/inventory/InventoryReceiptHi
 import ManagedStockPage from './features/inventory/ManagedStockPage';
 import ManagerDashboard from './features/manager/ManagerDashboard';
 import CashierMenuToolsPage from './features/cashier/CashierMenuToolsPage';
+import CashierPrinterToolsPage from './features/cashier/CashierPrinterToolsPage';
 
 // Componente para gestionar la conexión WebSocket global
 const WebSocketManager: React.FC = () => {
@@ -109,6 +110,13 @@ const App: React.FC = () => {
           <ProtectedRoute user={user}>
             {user?.role === 'cajero' || user?.role === 'admin' || user?.role === 'gerente'
               ? <CashierMenuToolsPage />
+              : <Navigate to="/dashboard" replace />}
+          </ProtectedRoute>
+        } />
+        <Route path="/cashier/printers" element={
+          <ProtectedRoute user={user}>
+            {user?.role === 'cajero' || user?.role === 'admin' || user?.role === 'gerente'
+              ? <CashierPrinterToolsPage />
               : <Navigate to="/dashboard" replace />}
           </ProtectedRoute>
         } />

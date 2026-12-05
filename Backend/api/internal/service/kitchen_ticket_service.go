@@ -54,6 +54,7 @@ type KitchenTicketService struct {
 	stationRepo  *repository.StationRepository
 	wsHub        *wshub.Hub
 	menuRepo     repository.MenuRepository
+	settingService SettingService
 	printerMutex sync.Mutex             // Mutex global para serializar impresiones
 	ipLocks      map[string]*sync.Mutex // Mutex por IP para impresoras que comparten dirección
 	ipLocksGuard sync.RWMutex           // Protege el mapa de ipLocks
@@ -69,11 +70,13 @@ func NewKitchenTicketService(
 	stationRepo *repository.StationRepository,
 	wsHub *wshub.Hub,
 	menuRepo repository.MenuRepository,
+	settingService SettingService,
 ) *KitchenTicketService {
 	svc := &KitchenTicketService{
 		orderRepo:   orderRepo,
 		printerRepo: printerRepo,
 		stationRepo: stationRepo,
+		settingService: settingService,
 		wsHub:       wsHub,
 		menuRepo:    menuRepo,
 		ipLocks:     make(map[string]*sync.Mutex),
@@ -1096,6 +1099,18 @@ func joinPrintFailures(failed []domain.FailedPrintInfo) string {
 	return strings.Join(parts, " | ")
 }
 
+// shouldPrintCashierTicket consulta el setting global del servidor. Por defecto: true.
+func (s *KitchenTicketService) shouldPrintCashierTicket() bool {
+	if s.settingService == nil {
+		return true
+	}
+	setting, err := s.settingService.GetSetting("print_cashier_ticket")
+	if err != nil || setting == nil || setting.Value == "" {
+		return true
+	}
+	return !strings.EqualFold(strings.TrimSpace(setting.Value), "false")
+}
+
 // PrintOrderAllDestinations orquesta la impresión en cocina (cortados) y en caja (global)
 func (s *KitchenTicketService) PrintOrderAllDestinations(orderID uuid.UUID) (*domain.PrintResponse, error) {
 	// 1. Mandar a imprimir por estaciones (Cocina, Barra, etc.)
@@ -1111,6 +1126,13 @@ func (s *KitchenTicketService) PrintOrderAllDestinations(orderID uuid.UUID) (*do
 	log.Printf("⏱️  Esperando liberación de sockets de impresoras...")
 
 	// 3. Mandar a imprimir la comanda global en la estación 'Caja'
+	// La comanda de caja automatica se puede deshabilitar desde Admin o Cajero
+	// (setting del servidor "print_cashier_ticket"). La impresion manual no se ve afectada.
+	if !s.shouldPrintCashierTicket() {
+		log.Printf("Comanda de caja automatica deshabilitada (print_cashier_ticket=false); se omite")
+		return result, err
+	}
+
 	errCaja := s.PrintGlobalOrderTicket(orderID)
 	if errCaja != nil {
 		log.Printf("❌ Error en impresión de Caja: %v", errCaja)

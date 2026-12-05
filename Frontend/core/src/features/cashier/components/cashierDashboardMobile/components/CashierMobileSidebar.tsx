@@ -103,6 +103,7 @@ export const CashierMobileSidebar: React.FC<CashierMobileSidebarProps> = ({
               <SidebarItem icon="📒" text="Cuaderno Asistencias" onClick={() => { onOpenAttendanceModal(); onClose(); }} customColor="text-cyan-700 hover:bg-cyan-50" iconBg="bg-cyan-100" />
               <SidebarItem icon="📱" text="Notificaciones BREB" onClick={() => { onOpenBrebPanel(); onClose(); }} customColor="text-indigo-700 hover:bg-indigo-50" iconBg="bg-indigo-100" />
               <SidebarItem icon="🗺️" text="Editar Plano de Mesas" onClick={() => { onOpenLayoutEditor(); onClose(); }} customColor="text-amber-700 hover:bg-amber-50" iconBg="bg-amber-100" />
+              <SidebarItem icon="🔧" text="Impresoras y Estaciones" onClick={() => { navigate('/cashier/printers'); onClose(); }} customColor="text-slate-700 hover:bg-slate-100" iconBg="bg-slate-100" />
             </div>
           </section>
 
