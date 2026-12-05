@@ -178,25 +178,27 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 bg-slate-100 rounded-xl p-1">
+            <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
               {([
-                { key: 'all', label: `Todas (${orders.length})`, icon: '📋' },
-                { key: 'to_collect', label: `Cobrar (${toCollectCount})`, icon: '🧾' },
-                { key: 'pending', label: `Verificar (${pendingCount})`, icon: '⚠️' },
-                { key: 'paid', label: `Pagadas (${paidCount})`, icon: '💰' },
-                ...(cancelledCount > 0 ? [{ key: 'cancelled', label: `Canceladas (${cancelledCount})`, icon: '🚫' }] : []),
-              ] as { key: typeof filterTab; label: string; icon: string }[]).map((tab) => (
+                { key: 'all', icon: '📋', count: orders.length, title: 'Todas' },
+                { key: 'to_collect', icon: '🧾', count: toCollectCount, title: 'Por Cobrar' },
+                { key: 'pending', icon: '⚠️', count: pendingCount, title: 'Por Verificar' },
+                { key: 'paid', icon: '💰', count: paidCount, title: 'Pagadas' },
+                ...(cancelledCount > 0 ? [{ key: 'cancelled', icon: '🚫', count: cancelledCount, title: 'Canceladas' }] : []),
+              ] as { key: typeof filterTab; icon: string; count: number; title: string }[]).map((tab) => (
                 <button
                   key={tab.key}
                   onClick={() => setFilterTab(tab.key)}
-                  className={`flex-1 min-w-[84px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                  title={tab.title}
+                  aria-label={tab.title}
+                  className={`flex flex-col items-center justify-center gap-1 min-w-[62px] px-3 py-2 rounded-2xl snap-start transition-colors ${
                     filterTab === tab.key
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-700'
+                      ? 'bg-indigo-600 text-white shadow-md'
+                      : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="mr-1">{tab.icon}</span>
-                  {tab.label}
+                  <span className="text-xl leading-none">{tab.icon}</span>
+                  <span className="text-xs font-black leading-none">{tab.count}</span>
                 </button>
               ))}
             </div>
