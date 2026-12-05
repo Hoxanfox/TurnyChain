@@ -18,6 +18,7 @@ import { Label, MoneyInput } from '../../../components/ui/Fields';
 import { Badge } from '../../../components/ui/Badge';
 import { Banner, EmptyState, Spinner } from '../../../components/ui/Feedback';
 import { StepIndicator } from '../../../components/ui/StepIndicator';
+import { Modal } from '../../../components/ui/Modal';
 
 interface CheckoutModalProps {
   orderId: string;
@@ -52,6 +53,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [currentMethod, setCurrentMethod] = useState<'efectivo' | 'transferencia'>('efectivo');
   const [currentAmount, setCurrentAmount] = useState<number | ''>('');
   const [showItemSelection, setShowItemSelection] = useState(false);
+  const [showPaymentsSummary, setShowPaymentsSummary] = useState(false);
   const [pendingItemAllocations, setPendingItemAllocations] = useState<ItemPaymentAllocation[]>([]);
   const [currentProofImage, setCurrentProofImage] = useState<File | null>(null);
   const [currentPreviewUrl, setCurrentPreviewUrl] = useState<string | null>(null);
@@ -532,8 +534,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
         {paymentState === 'summary' ? (
           /* VISTA PRINCIPAL: RESUMEN | ACCIONES (dos columnas en escritorio) */
           <div className="flex flex-col lg:flex-row flex-1 min-h-0">
-            {/* Columna izquierda: saldos + pagos registrados */}
-            <div className="lg:w-[400px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200">
+            {/* Columna izquierda: resumen de totales */}
+            <div className="lg:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 overflow-y-auto">
               {/* Saldos */}
               <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -574,55 +576,18 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* Pagos registrados */}
-              <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Pagos registrados</h3>
-                {payments.length === 0 ? (
-                  <EmptyState
-                    title="Aún no hay pagos añadidos"
-                    description="Usa los botones de la derecha para registrar el primer pago."
-                  />
-                ) : (
-                  <div className="space-y-2">
-                    {payments.map((p, index) => (
-                      <div key={index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${p.method === 'efectivo' ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'}`}>
-                            {p.method === 'efectivo' ? <MdAttachMoney size={20} /> : <MdPhoneAndroid size={20} />}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-800 capitalize">{p.method}</p>
-                            {p.method === 'transferencia' && p.file && (
-                              <div className="mt-1.5 flex items-center gap-2">
-                                <img
-                                  src={URL.createObjectURL(p.file)}
-                                  alt="Comprobante"
-                                  className="w-12 h-12 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
-                                  onClick={() => setFullscreenImage(URL.createObjectURL(p.file!))}
-                                />
-                                <span className="text-xs text-slate-500">Comprobante adjunto</span>
-                              </div>
-                            )}
-                            {p.transferToLink && (
-                              <p className="text-xs text-indigo-600 font-semibold mt-1 truncate">
-                                Notificación vinculada: {p.transferToLink.sender} ({p.transferToLink.bank_name || 'Bancolombia/Nequi'})
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-sm font-bold text-slate-700">{formatMoney(p.amount)}</span>
-                          <IconButton
-                            icon={<MdDelete size={18} />}
-                            label="Quitar pago"
-                            onClick={() => handleRemovePaymentFromArray(index)}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              {/* Acceso al detalle de pagos */}
+              <div className="px-5 py-4">
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  icon={<MdListAlt size={18} />}
+                  onClick={() => setShowPaymentsSummary(true)}
+                >
+                  Ver pagos registrados ({payments.length})
+                </Button>
               </div>
+
             </div>
 
             {/* Columna derecha: acciones de cobro */}
@@ -635,24 +600,24 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <button
                       onClick={() => handleStartAddingPayment('efectivo')}
                       disabled={isSubmitting}
-                      className="flex flex-col items-start gap-1 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50"
+                      className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 min-h-[140px] text-center transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50"
                     >
-                      <span className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                        <MdAttachMoney size={22} />
+                      <span className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <MdAttachMoney size={26} />
                       </span>
-                      <span className="text-sm font-bold text-slate-800 mt-1">Efectivo</span>
+                      <span className="text-base font-bold text-slate-800">Efectivo</span>
                       <span className="text-xs text-slate-500">Registrar un pago en efectivo</span>
                     </button>
 
                     <button
                       onClick={() => handleStartAddingPayment('transferencia')}
                       disabled={isSubmitting}
-                      className="flex flex-col items-start gap-1 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
+                      className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 min-h-[140px] text-center transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
                     >
-                      <span className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                        <MdPhoneAndroid size={22} />
+                      <span className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <MdPhoneAndroid size={26} />
                       </span>
-                      <span className="text-sm font-bold text-slate-800 mt-1">Transferencia</span>
+                      <span className="text-base font-bold text-slate-800">Transferencia</span>
                       <span className="text-xs text-slate-500">Nequi / BREB, con evidencia opcional</span>
                     </button>
                   </div>
@@ -940,6 +905,64 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
           </div>
         )}
       </div>
+      {/* Modal: detalle de pagos registrados */}
+      <Modal
+        open={showPaymentsSummary}
+        onClose={() => setShowPaymentsSummary(false)}
+        title="Pagos registrados"
+        subtitle={`${payments.length} pago${payments.length !== 1 ? 's' : ''} · ${formatMoney(totalPaid)}`}
+        size="md"
+      >
+        <div className="px-5 py-4">
+          {payments.length === 0 ? (
+            <EmptyState
+              title="Aún no hay pagos añadidos"
+              description="Los pagos que registres aparecerán aquí."
+            />
+          ) : (
+            <div className="space-y-2">
+              {payments.map((p, index) => (
+                <div key={index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${p.method === 'efectivo' ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'}`}>
+                      {p.method === 'efectivo' ? <MdAttachMoney size={20} /> : <MdPhoneAndroid size={20} />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800 capitalize">{p.method}</p>
+                      {p.method === 'transferencia' && p.file && (
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <img
+                            src={URL.createObjectURL(p.file)}
+                            alt="Comprobante"
+                            className="w-12 h-12 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
+                            onClick={() => setFullscreenImage(URL.createObjectURL(p.file!))}
+                          />
+                          <span className="text-xs text-slate-500">Comprobante adjunto</span>
+                        </div>
+                      )}
+                      {p.transferToLink && (
+                        <p className="text-xs text-indigo-600 font-semibold mt-1 truncate">
+                          Notificación vinculada: {p.transferToLink.sender} ({p.transferToLink.bank_name || 'Bancolombia/Nequi'})
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-bold text-slate-700">{formatMoney(p.amount)}</span>
+                    <IconButton
+                      icon={<MdDelete size={18} />}
+                      label="Quitar pago"
+                      onClick={() => handleRemovePaymentFromArray(index)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-4 text-xs text-slate-400">Puedes quitar un pago antes de confirmar la cuenta.</p>
+        </div>
+      </Modal>
+
       {showQR && <QRModal onClose={() => setShowQR(false)} />}
       {showItemSelection && (
         <PaymentItemsSelectionModal
