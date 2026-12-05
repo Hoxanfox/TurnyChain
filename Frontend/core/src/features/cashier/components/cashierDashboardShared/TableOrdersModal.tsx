@@ -1,9 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MdListAlt, MdAttachMoney, MdWarning, MdCheckCircle, MdCancel } from 'react-icons/md';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
 import { QuickProofView } from './QuickProofView';
 import { formatMoney } from '../../../../utils/formatUtils';
 import { FailedPrintModal } from './FailedPrintModal';
+
+// Iconos estáticos de los filtros del gestor de mesas
+// (a nivel de módulo, fuera del render: regla rendering-hoist-jsx de vercel-react-best-practices)
+const FILTER_TAB_ICONS: Record<string, React.ReactNode> = {
+  all: <MdListAlt size={22} />,
+  to_collect: <MdAttachMoney size={22} />,
+  pending: <MdWarning size={22} />,
+  paid: <MdCheckCircle size={22} />,
+  cancelled: <MdCancel size={22} />,
+};
 
 interface ProofModalState {
   order: Order;
@@ -180,24 +191,24 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
             <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
               {([
-                { key: 'all', icon: '📋', count: orders.length, title: 'Todas' },
-                { key: 'to_collect', icon: '🧾', count: toCollectCount, title: 'Por Cobrar' },
-                { key: 'pending', icon: '⚠️', count: pendingCount, title: 'Por Verificar' },
-                { key: 'paid', icon: '💰', count: paidCount, title: 'Pagadas' },
-                ...(cancelledCount > 0 ? [{ key: 'cancelled', icon: '🚫', count: cancelledCount, title: 'Canceladas' }] : []),
-              ] as { key: typeof filterTab; icon: string; count: number; title: string }[]).map((tab) => (
+                { key: 'all', count: orders.length, title: 'Todas' },
+                { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
+                { key: 'pending', count: pendingCount, title: 'Por Verificar' },
+                { key: 'paid', count: paidCount, title: 'Pagadas' },
+                ...(cancelledCount > 0 ? [{ key: 'cancelled', count: cancelledCount, title: 'Canceladas' }] : []),
+              ] as { key: typeof filterTab; count: number; title: string }[]).map((tab) => (
                 <button
                   key={tab.key}
                   onClick={() => setFilterTab(tab.key)}
                   title={tab.title}
                   aria-label={tab.title}
-                  className={`flex flex-col items-center justify-center gap-1 min-w-[62px] px-3 py-2 rounded-2xl snap-start transition-colors ${
+                  className={`flex flex-col items-center justify-center gap-1 min-w-[62px] px-3 py-2 rounded-2xl snap-start border transition-colors ${
                     filterTab === tab.key
-                      ? 'bg-indigo-600 text-white shadow-md'
-                      : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+                      : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'
                   }`}
                 >
-                  <span className="text-xl leading-none">{tab.icon}</span>
+                  <span className="leading-none">{FILTER_TAB_ICONS[tab.key]}</span>
                   <span className="text-xs font-black leading-none">{tab.count}</span>
                 </button>
               ))}
