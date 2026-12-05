@@ -4,9 +4,11 @@ export interface StepIndicatorProps {
   steps: Array<{ label: string; icon?: React.ReactNode }>;
   /** Índice (base 0) del paso actual. */
   current: number;
+  /** Permite saltar directamente a un paso (opcional). */
+  onStepClick?: (index: number) => void;
 }
 
-export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current }) => (
+export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current, onStepClick }) => (
   <div className="overflow-x-auto">
     <div className="flex min-w-max items-start">
       {steps.map((step, index) => {
@@ -25,7 +27,12 @@ export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current }) 
                 ].join(' ')}
               />
             )}
-            <div className="flex w-20 flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onStepClick?.(index)}
+              disabled={!onStepClick}
+              className={`flex w-20 flex-col items-center gap-1.5 ${onStepClick ? 'cursor-pointer' : 'cursor-default'}`}
+            >
               <div
                 className={[
                   'flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-colors',
@@ -45,7 +52,7 @@ export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current }) 
               >
                 {step.label}
               </span>
-            </div>
+            </button>
           </div>
         );
       })}

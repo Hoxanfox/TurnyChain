@@ -54,6 +54,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [currentAmount, setCurrentAmount] = useState<number | ''>('');
   const [showItemSelection, setShowItemSelection] = useState(false);
   const [showPaymentsSummary, setShowPaymentsSummary] = useState(false);
+  const [addPaymentStep, setAddPaymentStep] = useState<0 | 1 | 2>(0);
   const [pendingItemAllocations, setPendingItemAllocations] = useState<ItemPaymentAllocation[]>([]);
   const [currentProofImage, setCurrentProofImage] = useState<File | null>(null);
   const [currentPreviewUrl, setCurrentPreviewUrl] = useState<string | null>(null);
@@ -215,6 +216,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const handleStartAddingPayment = (method: 'efectivo' | 'transferencia') => {
     setPaymentState('adding_payment');
+    setAddPaymentStep(0);
     setCurrentMethod(method);
     setCurrentAmount(remaining > 0 ? remaining : '');
     setPendingItemAllocations([]);
@@ -576,12 +578,18 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
               </div>
 
-              {/* Acceso al detalle de pagos */}
-              <div className="px-5 py-4">
+              {/* Ayudas de consulta: ítems de la comanda y pagos */}
+              <div className="px-5 py-4 flex items-center gap-2">
+                <IconButton
+                  icon={<MdListAlt size={20} />}
+                  label="Ver ítems de la comanda (pagados y pendientes)"
+                  tone="amber"
+                  onClick={() => setShowItemSelection(true)}
+                  disabled={paymentItems.length === 0}
+                />
                 <Button
                   variant="secondary"
-                  fullWidth
-                  icon={<MdListAlt size={18} />}
+                  className="flex-1"
                   onClick={() => setShowPaymentsSummary(true)}
                 >
                   Ver pagos registrados ({payments.length})
@@ -674,127 +682,127 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 steps={[
                   { label: 'Monto' },
                   { label: 'Evidencia' },
-                  { label: 'Confirmar' },
+                  { label: 'Confirmación' },
                 ]}
-                current={
-                  !currentAmount || Number(currentAmount) <= 0
-                    ? 0
-                    : currentProofImage || selectedTransferForCurrentPayment
-                      ? 2
-                      : 1
-                }
+                current={addPaymentStep}
+                onStepClick={(index) => setAddPaymentStep(index as 0 | 1 | 2)}
               />
 
-              {/* Monto */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <Label htmlFor="checkout-payment-amount">Monto a pagar</Label>
-                  <IconButton
-                    icon={<MdListAlt size={20} />}
-                    label="Abrir lista de ítems para calcular el monto"
-                    tone="amber"
-                    onClick={() => setShowItemSelection(true)}
-                    disabled={paymentItems.length === 0 || isSubmitting}
-                  />
-                </div>
-                <MoneyInput
-                  id="checkout-payment-amount"
-                  value={currentAmount}
-                  onChange={(val) => {
-                    setPendingItemAllocations([]);
-                    setCurrentAmount(val);
-                    if (currentMethod === 'transferencia' && typeof val === 'number') {
-                      searchMatchingTransfers(val);
-                    }
-                  }}
-                  max={remaining}
-                  disabled={isSubmitting}
-                />
-                {pendingItemAllocations.length > 0 && (
-                  <p className="mt-1.5 text-xs font-medium text-amber-700">
-                    Monto calculado con {pendingItemAllocations.length} ítems. Si lo editas, se quitará esa selección.
-                  </p>
-                )}
-                <div className="mt-2">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      setCurrentAmount(remaining);
-                      setPendingItemAllocations([]);
-                    }}
-                  >
-                    Pagar restante ({formatMoney(remaining)})
-                  </Button>
-                </div>
-              </div>
-
-              {currentMethod === 'transferencia' && (
+              {addPaymentStep === 0 && (
                 <div>
-                  <div className="mb-3">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <Label>Transferencias Nequi/BREB encontradas</Label>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => searchMatchingTransfers(Number(currentAmount))}
-                        disabled={isSearchingTransfers || !currentAmount}
-                        loading={isSearchingTransfers}
-                      >
-                        {isSearchingTransfers ? 'Buscando...' : 'Buscar de nuevo'}
-                      </Button>
-                    </div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <Label htmlFor="checkout-payment-amount">Monto a pagar</Label>
+                    <IconButton
+                      icon={<MdListAlt size={20} />}
+                      label="Abrir lista de ítems para calcular el monto"
+                      tone="amber"
+                      onClick={() => setShowItemSelection(true)}
+                      disabled={paymentItems.length === 0 || isSubmitting}
+                    />
+                  </div>
+                  <MoneyInput
+                    id="checkout-payment-amount"
+                    value={currentAmount}
+                    onChange={(val) => {
+                      setPendingItemAllocations([]);
+                      setCurrentAmount(val);
+                      if (currentMethod === 'transferencia' && typeof val === 'number') {
+                        searchMatchingTransfers(val);
+                      }
+                    }}
+                    max={remaining}
+                    disabled={isSubmitting}
+                  />
+                  {pendingItemAllocations.length > 0 && (
+                    <p className="mt-1.5 text-xs font-medium text-amber-700">
+                      Monto calculado con {pendingItemAllocations.length} ítems. Si lo editas, se quitará esa selección.
+                    </p>
+                  )}
+                  <div className="mt-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={isSubmitting}
+                      onClick={() => {
+                        setCurrentAmount(remaining);
+                        setPendingItemAllocations([]);
+                      }}
+                    >
+                      Pagar restante ({formatMoney(remaining)})
+                    </Button>
+                  </div>
+                </div>
+              )}
 
-                    {isSearchingTransfers ? (
-                      <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
-                        <Spinner className="h-4 w-4 text-indigo-600" />
-                        Buscando transferencias por {formatMoney(Number(currentAmount))}...
-                      </div>
-                    ) : selectedTransferForCurrentPayment ? (
-                      <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/60 p-3">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <Badge tone="indigo" icon={<MdCheck size={14} />}>Notificación vinculada</Badge>
-                          <span className="text-xs text-slate-500">{new Date(selectedTransferForCurrentPayment.timestamp).toLocaleTimeString()}</span>
+              {addPaymentStep === 1 && (
+                <>
+                  {currentMethod === 'transferencia' && (
+                    <div>
+                      <div className="mb-3">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label>Transferencias Nequi/BREB encontradas</Label>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => searchMatchingTransfers(Number(currentAmount))}
+                            disabled={isSearchingTransfers || !currentAmount}
+                            loading={isSearchingTransfers}
+                          >
+                            {isSearchingTransfers ? 'Buscando...' : 'Buscar de nuevo'}
+                          </Button>
                         </div>
-                        <p className="text-sm text-slate-700 mb-2">
-                          De: <span className="font-semibold">{selectedTransferForCurrentPayment.sender}</span>{' '}
-                          <span className="text-slate-500">({selectedTransferForCurrentPayment.bank_name || 'Bancolombia/Nequi'})</span>
-                        </p>
-                        <Button variant="secondary" size="sm" fullWidth onClick={handleUnlinkBrebTransfer}>
-                          Cambiar / Desvincular
-                        </Button>
-                      </div>
-                    ) : matchingTransfers.length > 0 ? (
-                      <div className="space-y-2">
-                        {matchingTransfers.map((t) => (
-                          <div key={t.id} className="rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-indigo-300">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-slate-800">Llegó pago de {formatMoney(t.amount)}</span>
-                              <span className="text-xs text-slate-500">{new Date(t.timestamp).toLocaleTimeString()}</span>
+
+                        {isSearchingTransfers ? (
+                          <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
+                            <Spinner className="h-4 w-4 text-indigo-600" />
+                            Buscando transferencias por {formatMoney(Number(currentAmount))}...
+                          </div>
+                        ) : selectedTransferForCurrentPayment ? (
+                          <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/60 p-3">
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <Badge tone="indigo" icon={<MdCheck size={14} />}>Notificación vinculada</Badge>
+                              <span className="text-xs text-slate-500">{new Date(selectedTransferForCurrentPayment.timestamp).toLocaleTimeString()}</span>
                             </div>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              De: {t.sender} ({t.bank_name || 'Bancolombia/Nequi'})
+                            <p className="text-sm text-slate-700 mb-2">
+                              De: <span className="font-semibold">{selectedTransferForCurrentPayment.sender}</span>{' '}
+                              <span className="text-slate-500">({selectedTransferForCurrentPayment.bank_name || 'Bancolombia/Nequi'})</span>
                             </p>
-                            <Button
-                              className="mt-2"
-                              size="sm"
-                              fullWidth
-                              onClick={() => handleLinkBrebTransfer(t)}
-                              disabled={isSearchingTransfers || isSubmitting}
-                            >
-                              Vincular notificación
+                            <Button variant="secondary" size="sm" fullWidth onClick={handleUnlinkBrebTransfer}>
+                              Cambiar / Desvincular
                             </Button>
                           </div>
-                        ))}
+                        ) : matchingTransfers.length > 0 ? (
+                          <div className="space-y-2">
+                            {matchingTransfers.map((t) => (
+                              <div key={t.id} className="rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-indigo-300">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-sm font-semibold text-slate-800">Llegó pago de {formatMoney(t.amount)}</span>
+                                  <span className="text-xs text-slate-500">{new Date(t.timestamp).toLocaleTimeString()}</span>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  De: {t.sender} ({t.bank_name || 'Bancolombia/Nequi'})
+                                </p>
+                                <Button
+                                  className="mt-2"
+                                  size="sm"
+                                  fullWidth
+                                  onClick={() => handleLinkBrebTransfer(t)}
+                                  disabled={isSearchingTransfers || isSubmitting}
+                                >
+                                  Vincular notificación
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <EmptyState
+                            title="Sin transferencias por este monto"
+                            description="No se detectaron pagos recientes por el monto exacto. Puedes continuar sin vincular."
+                          />
+                        )}
                       </div>
-                    ) : (
-                      <EmptyState
-                        title="Sin transferencias por este monto"
-                        description="No se detectaron pagos recientes por el monto exacto. Puedes continuar sin vincular."
-                      />
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {/* Evidencia opcional */}
                   <div>
@@ -884,23 +892,81 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     )}
                   </div>
+                </>
+              )}
+
+              {addPaymentStep === 2 && (
+                <div className="space-y-3">
+                  <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Confirmación del pago</h3>
+                  <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm text-slate-500">Método</span>
+                      <Badge tone={currentMethod === 'efectivo' ? 'emerald' : 'indigo'}>
+                        {currentMethod === 'efectivo' ? 'Efectivo' : 'Transferencia'}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm text-slate-500">Monto</span>
+                      <span className="text-sm font-bold text-slate-800">{formatMoney(Number(currentAmount) || 0)}</span>
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm text-slate-500">Comprobante</span>
+                      {currentPreviewUrl ? (
+                        <img src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
+                      ) : (
+                        <span className="text-xs text-slate-400">Sin comprobante (opcional)</span>
+                      )}
+                    </div>
+                    {currentMethod === 'transferencia' && (
+                      <div className="flex items-center justify-between gap-3 px-4 py-3">
+                        <span className="text-sm text-slate-500">Notificación BREB</span>
+                        <span className="text-xs font-semibold text-slate-700 text-right">
+                          {selectedTransferForCurrentPayment
+                            ? `${selectedTransferForCurrentPayment.sender} (${selectedTransferForCurrentPayment.bank_name || 'Bancolombia/Nequi'})`
+                            : 'Sin vincular (opcional)'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
               {error && <Banner tone="error">{error}</Banner>}
             </div>
 
-            <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 shrink-0">
-              <Button
-                fullWidth
-                size="lg"
-                variant="primary"
-                loading={isCompressing}
-                disabled={isCompressing || isSubmitting}
-                onClick={handleAddPaymentToArray}
-              >
-                {isCompressing ? 'Procesando imagen...' : 'Añadir a la cuenta'}
-              </Button>
+            {/* Navegación del wizard */}
+            <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 flex items-center gap-3 shrink-0">
+              {addPaymentStep > 0 ? (
+                <Button variant="secondary" onClick={() => setAddPaymentStep((addPaymentStep - 1) as 0 | 1 | 2)}>
+                  Volver
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={handleCancelAdding}>
+                  Cancelar
+                </Button>
+              )}
+
+              {addPaymentStep < 2 ? (
+                <Button
+                  variant="primary"
+                  className="flex-1"
+                  disabled={addPaymentStep === 0 && (!currentAmount || Number(currentAmount) <= 0)}
+                  onClick={() => setAddPaymentStep((addPaymentStep + 1) as 0 | 1 | 2)}
+                >
+                  Continuar
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  className="flex-1"
+                  size="lg"
+                  loading={isCompressing}
+                  disabled={isCompressing || isSubmitting}
+                  onClick={handleAddPaymentToArray}
+                >
+                  {isCompressing ? 'Procesando imagen...' : 'Añadir a la cuenta'}
+                </Button>
+              )}
             </div>
           </div>
         )}
