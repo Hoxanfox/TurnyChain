@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MdListAlt, MdAttachMoney, MdWarning, MdCheckCircle, MdCancel } from 'react-icons/md';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
@@ -67,14 +67,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const [selectedProofOrder, setSelectedProofOrder] = useState<ProofModalState | null>(null);
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
   const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
-
-  // Carrusel horizontal de comandas
-  const carouselRef = useRef<HTMLDivElement>(null);
-  const scrollCarousel = (direction: 1 | -1) => {
-    const el = carouselRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * Math.max(el.clientWidth * 0.8, 320), behavior: 'smooth' });
-  };
 
   const orderMatchesTab = (order: Order) => {
     if (filterTab === 'all') return true;
@@ -190,7 +182,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
             </button>
           </div>
 
-          <div className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory">
+          <div className="flex items-stretch justify-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
               {([
                 { key: 'all', count: orders.length, title: 'Todas' },
                 { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
@@ -203,13 +195,14 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                   onClick={() => setFilterTab(tab.key)}
                   title={tab.title}
                   aria-label={tab.title}
-                  className={`flex flex-col items-center justify-center gap-1 min-w-[62px] px-3 py-2 rounded-2xl snap-start border transition-colors ${
+                  className={`flex flex-col lg:flex-row lg:items-center lg:gap-2 items-center justify-center gap-1 min-w-[62px] px-3 lg:px-4 py-2 rounded-2xl snap-start border transition-colors ${
                     filterTab === tab.key
                       ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
                       : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'
                   }`}
                 >
                   <span className="leading-none">{FILTER_TAB_ICONS[tab.key]}</span>
+                  <span className="hidden lg:inline text-xs font-bold">{tab.title}</span>
                   <span className="text-xs font-black leading-none">{tab.count}</span>
                 </button>
               ))}
@@ -226,19 +219,16 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="relative lg:flex-1 lg:min-h-0">
-                <button
-                  onClick={() => scrollCarousel(-1)}
-                  className="hidden lg:flex absolute left-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 items-center justify-center transition-colors"
-                  aria-label="Anterior"
+              <div className="p-3">
+                <div
+                  className="rounded-2xl border border-slate-200 bg-slate-100/80 p-3"
+                  style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '18px 18px' }}
                 >
-                  ◀
-                </button>
-                <div ref={carouselRef} className="flex flex-col gap-4 p-4 lg:h-full lg:flex-row lg:items-stretch lg:overflow-x-auto lg:px-12 lg:py-2 lg:snap-x lg:snap-mandatory lg:scroll-smooth">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 items-start">
                 {groupedFilteredOrders.map((group) => (
                   <div
                     key={group.root.id}
-                    className={`lg:shrink-0 lg:w-[400px] lg:snap-start ${
+                    className={`${
                       group.isLinkedGroup
                         ? 'rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow bg-white border-indigo-200'
                         : ''
@@ -577,14 +567,8 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
 
                   </div>
                 ))}
+                  </div>
                 </div>
-                <button
-                  onClick={() => scrollCarousel(1)}
-                  className="hidden lg:flex absolute right-1 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-white shadow-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 items-center justify-center transition-colors"
-                  aria-label="Siguiente"
-                >
-                  ▶
-                </button>
               </div>
             )}
           </div>
