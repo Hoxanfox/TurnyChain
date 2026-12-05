@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useRef } from 'react';
-import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdAdd, MdImage, MdListAlt } from 'react-icons/md';
+import { MdClose, MdAttachMoney, MdPhoneAndroid, MdCameraAlt, MdDelete, MdCheck, MdImage, MdListAlt } from 'react-icons/md';
 import { FaQrcode } from 'react-icons/fa';
 import { useSelector } from 'react-redux';
 import type { RootState } from '../../../app/store';
@@ -12,6 +12,12 @@ import PaymentItemsSelectionModal, {
   type PaymentItemOption,
 } from './PaymentItemsSelectionModal';
 import GenerateTransferReceiptButton, { type ReceiptTransferInfo } from '../../shared/orders/components/GenerateTransferReceiptButton';
+import { Button } from '../../../components/ui/Button';
+import { IconButton } from '../../../components/ui/IconButton';
+import { Label, MoneyInput } from '../../../components/ui/Fields';
+import { Badge } from '../../../components/ui/Badge';
+import { Banner, EmptyState, Spinner } from '../../../components/ui/Feedback';
+import { StepIndicator } from '../../../components/ui/StepIndicator';
 
 interface CheckoutModalProps {
   orderId: string;
@@ -491,414 +497,445 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+      <div className={`bg-white w-full rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[92vh] ${paymentState === 'summary' ? 'max-w-5xl' : 'max-w-lg'}`}>
         {/* HEADER */}
-        <div className="bg-gradient-to-r from-gray-900 to-gray-800 text-white p-5 flex justify-between items-center">
-          <div>
-            <h2 className="text-xl font-bold">💳 Cobrar Mesa {tableNumber}</h2>
-            <p className="text-gray-400 text-sm">
-              {isGlobalCheckout ? `Pago global para ${targetOrderIds.length} comandas` : 'Pagos de la orden'}
-            </p>
+        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <MdAttachMoney size={24} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-slate-800 leading-tight truncate">Cobrar Mesa {tableNumber}</h2>
+              <p className="text-xs text-slate-500 truncate">
+                {isGlobalCheckout ? `Pago global · ${targetOrderIds.length} comandas` : 'Pagos de la orden'}
+              </p>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <button
+          <div className="flex items-center gap-2 shrink-0">
+            <IconButton
+              icon={<FaQrcode size={20} />}
+              label="Mostrar QR"
+              tone="indigo"
               onClick={() => setShowQR(true)}
-              className="p-2 bg-gray-800 text-indigo-400 rounded-full hover:bg-gray-700 hover:text-indigo-300 transition-colors"
-              title="Mostrar QR"
               disabled={isSubmitting}
-            >
-              <FaQrcode size={24} />
-            </button>
-            <button
+            />
+            <IconButton
+              icon={<MdClose size={20} />}
+              label="Cerrar"
               onClick={onClose}
-              className="p-2 bg-gray-800 rounded-full hover:bg-gray-700 hover:text-red-400 transition-colors"
               disabled={isSubmitting}
-            >
-              <MdClose size={24} />
-            </button>
+            />
           </div>
         </div>
 
         {paymentState === 'summary' ? (
-          /* VISTA PRINCIPAL: RESUMEN Y LISTA DE PAGOS */
-          <div className="flex flex-col flex-grow overflow-hidden">
-            {/* SALDOS */}
-            <div className="bg-gray-50 p-6 text-center border-b border-gray-200">
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-gray-500 font-semibold">Total:</span>
-                <span className="text-xl font-bold text-gray-800">{formatMoney(orderTotal)}</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 mb-2">
-                <label htmlFor="checkout-tip" className="text-gray-500 font-semibold">Propina:</label>
-                <div className="relative w-36">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 font-bold">$</span>
-                  <input
-                    id="checkout-tip"
-                    type="number"
-                    min="0"
-                    step="100"
-                    value={tipAmount}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setTipAmount(value === '' ? '' : Math.max(0, Number(value)));
-                    }}
-                    disabled={isSubmitting}
-                    placeholder="0"
-                    className="w-full pl-7 pr-2 py-1.5 bg-white border border-gray-300 rounded-lg text-right font-bold text-gray-800 focus:outline-none focus:border-indigo-500"
-                  />
+          /* VISTA PRINCIPAL: RESUMEN | ACCIONES (dos columnas en escritorio) */
+          <div className="flex flex-col lg:flex-row flex-1 min-h-0">
+            {/* Columna izquierda: saldos + pagos registrados */}
+            <div className="lg:w-[400px] shrink-0 flex flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-slate-200">
+              {/* Saldos */}
+              <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-500">Total</span>
+                  <span className="text-lg font-bold text-slate-800">{formatMoney(orderTotal)}</span>
                 </div>
-              </div>
-              {tip > 0 && (
-                <div className="flex justify-between items-center mb-2 text-sm text-indigo-700">
-                  <span className="font-semibold">Total con propina:</span>
-                  <span className="font-black">{formatMoney(totalToCollect)}</span>
-                </div>
-              )}
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-gray-500 font-semibold">Pagado:</span>
-                <span className="text-xl font-bold text-green-600">{formatMoney(totalPaid)}</span>
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-                <span className="text-gray-600 font-black text-lg">Restante:</span>
-                <span className={`text-2xl font-black ${remaining === 0 ? 'text-green-600' : 'text-red-500'}`}>
-                  {formatMoney(remaining)}
-                </span>
-              </div>
-            </div>
 
-            {/* LISTA DE PAGOS */}
-            <div className="p-4 overflow-y-auto flex-grow bg-white">
-              <h3 className="font-bold text-gray-700 mb-3 text-sm uppercase tracking-wide">Pagos Añadidos</h3>
-              {payments.length === 0 ? (
-                <div className="text-center p-4 bg-gray-50 rounded-lg text-gray-400 border border-dashed border-gray-300">
-                  Aún no hay pagos añadidos.
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="checkout-tip">Propina</Label>
+                  <div className="w-36">
+                    <MoneyInput
+                      id="checkout-tip"
+                      value={tipAmount}
+                      onChange={(value) => setTipAmount(value === '' ? '' : Math.max(0, value))}
+                      disabled={isSubmitting}
+                      placeholder="0"
+                    />
+                  </div>
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  {payments.map((p, index) => (
-                    <div key={index} className="flex justify-between items-center p-3 border border-gray-200 rounded-xl bg-gray-50 shadow-sm">
-                      <div className="flex items-center gap-3">
-                        {p.method === 'efectivo' ? (
-                          <div className="bg-green-100 p-2 rounded-full text-green-700"><MdAttachMoney size={20}/></div>
-                        ) : (
-                          <div className="bg-blue-100 p-2 rounded-full text-blue-700"><MdPhoneAndroid size={20}/></div>
-                        )}
-                        <div>
-                          <p className="font-bold text-gray-800 capitalize">{p.method}</p>
-                          {p.method === 'transferencia' && p.file && (
-                            <div className="mt-2">
-                              <p className="text-xs text-gray-500 mb-1">📷 Comprobante adjunto:</p>
-                              <img 
-                                src={URL.createObjectURL(p.file)} 
-                                alt="Comprobante" 
-                                className="w-16 h-16 object-cover rounded-md border border-gray-300 cursor-pointer hover:opacity-80 transition-opacity" 
-                                onClick={() => setFullscreenImage(URL.createObjectURL(p.file!))}
-                              />
-                            </div>
-                          )}
-                          {p.transferToLink && (
-                            <p className="text-xs text-indigo-600 font-semibold mt-1">
-                              🔗 Notificación Vinculada: <br/>{p.transferToLink.sender} ({p.transferToLink.bank_name || 'Bancolombia/Nequi'})
-                            </p>
-                          )}
+
+                {tip > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-slate-500">Total con propina</span>
+                    <span className="text-sm font-bold text-indigo-700">{formatMoney(totalToCollect)}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-500">Pagado</span>
+                  <span className="text-lg font-bold text-emerald-600">{formatMoney(totalPaid)}</span>
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
+                  <span className="text-sm font-bold text-slate-700">Restante</span>
+                  <span className={`text-xl font-bold ${remaining === 0 ? 'text-emerald-600' : 'text-red-500'}`}>
+                    {formatMoney(remaining)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Pagos registrados */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Pagos registrados</h3>
+                {payments.length === 0 ? (
+                  <EmptyState
+                    title="Aún no hay pagos añadidos"
+                    description="Usa los botones de la derecha para registrar el primer pago."
+                  />
+                ) : (
+                  <div className="space-y-2">
+                    {payments.map((p, index) => (
+                      <div key={index} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${p.method === 'efectivo' ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'}`}>
+                            {p.method === 'efectivo' ? <MdAttachMoney size={20} /> : <MdPhoneAndroid size={20} />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-800 capitalize">{p.method}</p>
+                            {p.method === 'transferencia' && p.file && (
+                              <div className="mt-1.5 flex items-center gap-2">
+                                <img
+                                  src={URL.createObjectURL(p.file)}
+                                  alt="Comprobante"
+                                  className="w-12 h-12 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
+                                  onClick={() => setFullscreenImage(URL.createObjectURL(p.file!))}
+                                />
+                                <span className="text-xs text-slate-500">Comprobante adjunto</span>
+                              </div>
+                            )}
+                            {p.transferToLink && (
+                              <p className="text-xs text-indigo-600 font-semibold mt-1 truncate">
+                                Notificación vinculada: {p.transferToLink.sender} ({p.transferToLink.bank_name || 'Bancolombia/Nequi'})
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-sm font-bold text-slate-700">{formatMoney(p.amount)}</span>
+                          <IconButton
+                            icon={<MdDelete size={18} />}
+                            label="Quitar pago"
+                            onClick={() => handleRemovePaymentFromArray(index)}
+                          />
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span className="font-black text-gray-700">{formatMoney(p.amount)}</span>
-                        <button
-                          onClick={() => handleRemovePaymentFromArray(index)}
-                          className="text-red-400 hover:text-red-600 p-1 bg-white rounded-full shadow-sm"
-                        >
-                          <MdDelete size={20}/>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* BOTONES PARA AÑADIR PAGOS */}
-              {remaining > 0 && (
-                <div className="mt-4 flex gap-2">
-                  <button
-                    onClick={() => handleStartAddingPayment('efectivo')}
-                    className="flex-1 py-3 bg-green-50 text-green-700 font-bold rounded-xl border border-green-200 hover:bg-green-100 transition-colors flex justify-center items-center gap-1"
-                  >
-                    <MdAdd /> Efectivo
-                  </button>
-                  <button
-                    onClick={() => handleStartAddingPayment('transferencia')}
-                    className="flex-1 py-3 bg-blue-50 text-blue-700 font-bold rounded-xl border border-blue-200 hover:bg-blue-100 transition-colors flex justify-center items-center gap-1"
-                  >
-                    <MdAdd /> Transf.
-                  </button>
-                </div>
-              )}
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* ERROR SUMMARY */}
-            {error && (
-              <div className="mx-6 my-2 p-3 bg-red-50 border-2 border-red-300 rounded-lg">
-                <p className="text-sm text-red-700 font-semibold">⚠️ {error}</p>
-              </div>
-            )}
+            {/* Columna derecha: acciones de cobro */}
+            <div className="flex-1 min-w-0 flex flex-col min-h-0">
+              <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5">
+                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Añadir pago</h3>
 
-            {/* FOOTER CONFIRMAR TODO */}
-            <div className="p-4 border-t border-gray-200 bg-gray-50">
-              <button
-                onClick={handleSubmitAll}
-                disabled={isSubmitting || remaining > 0}
-                className={`w-full py-4 rounded-xl font-black text-lg shadow-lg flex items-center justify-center gap-2 transition-all ${
-                  isSubmitting || remaining > 0
-                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-indigo-600 to-purple-700 hover:from-indigo-700 hover:to-purple-800 text-white shadow-indigo-300'
-                }`}
-              >
-                {isSubmitting ? (
-                  <>
-                    <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-                    <span>PROCESANDO...</span>
-                  </>
+                {remaining > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      onClick={() => handleStartAddingPayment('efectivo')}
+                      disabled={isSubmitting}
+                      className="flex flex-col items-start gap-1 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-50"
+                    >
+                      <span className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <MdAttachMoney size={22} />
+                      </span>
+                      <span className="text-sm font-bold text-slate-800 mt-1">Efectivo</span>
+                      <span className="text-xs text-slate-500">Registrar un pago en efectivo</span>
+                    </button>
+
+                    <button
+                      onClick={() => handleStartAddingPayment('transferencia')}
+                      disabled={isSubmitting}
+                      className="flex flex-col items-start gap-1 rounded-2xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 disabled:opacity-50"
+                    >
+                      <span className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <MdPhoneAndroid size={22} />
+                      </span>
+                      <span className="text-sm font-bold text-slate-800 mt-1">Transferencia</span>
+                      <span className="text-xs text-slate-500">Nequi / BREB, con evidencia opcional</span>
+                    </button>
+                  </div>
                 ) : (
-                  <>✅ CONFIRMAR Y CERRAR CUENTA</>
+                  <Banner tone="success" title="Cuenta saldada">
+                    El total está cubierto. Confirma para cerrar la cuenta.
+                  </Banner>
                 )}
-              </button>
+
+                {error && (
+                  <div className="mt-4">
+                    <Banner tone="error">{error}</Banner>
+                  </div>
+                )}
+              </div>
+
+              {/* Confirmar */}
+              <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 space-y-2 shrink-0">
+                <Button
+                  fullWidth
+                  size="lg"
+                  variant="primary"
+                  loading={isSubmitting}
+                  disabled={isSubmitting || remaining > 0}
+                  icon={isSubmitting ? undefined : <MdCheck size={20} />}
+                  onClick={handleSubmitAll}
+                >
+                  {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
+                </Button>
+                {remaining > 0 && (
+                  <p className="text-center text-xs text-slate-500">
+                    Faltan <span className="font-semibold text-slate-700">{formatMoney(remaining)}</span> por registrar
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         ) : (
           /* VISTA SECUNDARIA: FORMULARIO AÑADIR PAGO */
-          <div className="flex flex-col flex-grow overflow-y-auto">
-            <div className="bg-gray-100 p-4 border-b border-gray-200 flex items-center gap-3">
-              <button onClick={handleCancelAdding} className="text-gray-500 hover:text-gray-800">
-                <MdClose size={24} />
-              </button>
-              <h3 className="font-bold text-gray-700 capitalize">Añadir Pago: {currentMethod}</h3>
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="flex items-center gap-3 px-5 py-3 border-b border-slate-200 shrink-0">
+              <IconButton
+                icon={<MdClose size={20} />}
+                label="Volver"
+                onClick={handleCancelAdding}
+              />
+              <h3 className="font-bold text-slate-800 capitalize">
+                Añadir pago · {currentMethod === 'efectivo' ? 'Efectivo' : 'Transferencia'}
+              </h3>
             </div>
 
-            <div className="p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-5">
+              <StepIndicator
+                steps={[
+                  { label: 'Monto' },
+                  { label: 'Evidencia' },
+                  { label: 'Confirmar' },
+                ]}
+                current={
+                  !currentAmount || Number(currentAmount) <= 0
+                    ? 0
+                    : currentProofImage || selectedTransferForCurrentPayment
+                      ? 2
+                      : 1
+                }
+              />
+
+              {/* Monto */}
               <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label htmlFor="checkout-payment-amount" className="block text-sm font-semibold text-gray-600">
-                    Monto a pagar
-                  </label>
-                  <button
-                    type="button"
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <Label htmlFor="checkout-payment-amount">Monto a pagar</Label>
+                  <IconButton
+                    icon={<MdListAlt size={20} />}
+                    label="Abrir lista de ítems para calcular el monto"
+                    tone="amber"
                     onClick={() => setShowItemSelection(true)}
                     disabled={paymentItems.length === 0 || isSubmitting}
-                    aria-label="Abrir lista de ítems para calcular el monto"
-                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800 transition-colors hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <MdListAlt aria-hidden="true" focusable="false" className="text-xl" />
-                  </button>
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-bold">$</span>
-                  <input
-                    id="checkout-payment-amount"
-                    type="number"
-                    value={currentAmount}
-                    onChange={(e) => {
-                      const val = e.target.value === '' ? '' : Number(e.target.value);
-                      setPendingItemAllocations([]);
-                      setCurrentAmount(val);
-                      if (currentMethod === 'transferencia' && typeof val === 'number') {
-                        searchMatchingTransfers(val);
-                      }
-                    }}
-                    max={remaining}
-                    className="w-full pl-8 pr-4 py-3 bg-gray-50 border-2 border-gray-200 rounded-xl font-bold text-gray-800 focus:outline-none focus:border-indigo-500 transition-colors"
                   />
                 </div>
+                <MoneyInput
+                  id="checkout-payment-amount"
+                  value={currentAmount}
+                  onChange={(val) => {
+                    setPendingItemAllocations([]);
+                    setCurrentAmount(val);
+                    if (currentMethod === 'transferencia' && typeof val === 'number') {
+                      searchMatchingTransfers(val);
+                    }
+                  }}
+                  max={remaining}
+                  disabled={isSubmitting}
+                />
                 {pendingItemAllocations.length > 0 && (
-                  <p className="mt-1 text-xs font-medium text-amber-800">
-                    Monto calculado con {pendingItemAllocations.length} ítems. Si lo editas, se quitará esa selección visual.
+                  <p className="mt-1.5 text-xs font-medium text-amber-700">
+                    Monto calculado con {pendingItemAllocations.length} ítems. Si lo editas, se quitará esa selección.
                   </p>
                 )}
-                <div className="mt-2 text-right">
-                  <button 
+                <div className="mt-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSubmitting}
                     onClick={() => {
                       setCurrentAmount(remaining);
                       setPendingItemAllocations([]);
                     }}
-                    className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded hover:bg-indigo-100"
                   >
-                    Pagar Restante ({formatMoney(remaining)})
-                  </button>
+                    Pagar restante ({formatMoney(remaining)})
+                  </Button>
                 </div>
               </div>
 
               {currentMethod === 'transferencia' && (
                 <div>
-                  <div className="mb-4">
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="text-sm font-semibold text-gray-600">Transferencias Nequi/BREB Encontradas</label>
-                      <button 
+                  <div className="mb-3">
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <Label>Transferencias Nequi/BREB encontradas</Label>
+                      <Button
+                        variant="ghost"
+                        size="sm"
                         onClick={() => searchMatchingTransfers(Number(currentAmount))}
                         disabled={isSearchingTransfers || !currentAmount}
-                        className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-1 rounded hover:bg-indigo-100 disabled:opacity-50"
+                        loading={isSearchingTransfers}
                       >
                         {isSearchingTransfers ? 'Buscando...' : 'Buscar de nuevo'}
-                      </button>
+                      </Button>
                     </div>
+
                     {isSearchingTransfers ? (
-                      <p className="text-xs text-gray-500">Buscando transferencias por {formatMoney(Number(currentAmount))}...</p>
+                      <div className="flex items-center gap-2 text-sm text-slate-500 py-2">
+                        <Spinner className="h-4 w-4 text-indigo-600" />
+                        Buscando transferencias por {formatMoney(Number(currentAmount))}...
+                      </div>
                     ) : selectedTransferForCurrentPayment ? (
-                      <div className="p-3 rounded-lg border-2 border-indigo-400 bg-indigo-50 shadow-sm transition-all animate-fade-in">
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="font-bold text-indigo-800">✅ Notificación Vinculada</span>
-                          <span className="text-xs text-indigo-600">{new Date(selectedTransferForCurrentPayment.timestamp).toLocaleTimeString()}</span>
+                      <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/60 p-3">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <Badge tone="indigo" icon={<MdCheck size={14} />}>Notificación vinculada</Badge>
+                          <span className="text-xs text-slate-500">{new Date(selectedTransferForCurrentPayment.timestamp).toLocaleTimeString()}</span>
                         </div>
-                        <p className="text-sm text-indigo-900 mb-2">
-                          De: {selectedTransferForCurrentPayment.sender} <span className="font-bold opacity-80">({selectedTransferForCurrentPayment.bank_name || 'Bancolombia/Nequi'})</span>
+                        <p className="text-sm text-slate-700 mb-2">
+                          De: <span className="font-semibold">{selectedTransferForCurrentPayment.sender}</span>{' '}
+                          <span className="text-slate-500">({selectedTransferForCurrentPayment.bank_name || 'Bancolombia/Nequi'})</span>
                         </p>
-                        <button
-                          onClick={handleUnlinkBrebTransfer}
-                          className="w-full bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-bold py-1.5 rounded-lg text-sm transition-colors"
-                        >
+                        <Button variant="secondary" size="sm" fullWidth onClick={handleUnlinkBrebTransfer}>
                           Cambiar / Desvincular
-                        </button>
+                        </Button>
                       </div>
                     ) : matchingTransfers.length > 0 ? (
                       <div className="space-y-2">
                         {matchingTransfers.map((t) => (
-                          <div 
-                            key={t.id} 
-                            className="p-3 rounded-lg border bg-gray-50 border-gray-200 shadow-sm hover:border-indigo-300 transition-colors"
-                          >
-                            <div className="flex justify-between items-center">
-                              <span className="font-bold text-gray-700">Llegó pago de {formatMoney(t.amount)}</span>
-                              <span className="text-xs text-gray-500">{new Date(t.timestamp).toLocaleTimeString()}</span>
+                          <div key={t.id} className="rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-indigo-300">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-slate-800">Llegó pago de {formatMoney(t.amount)}</span>
+                              <span className="text-xs text-slate-500">{new Date(t.timestamp).toLocaleTimeString()}</span>
                             </div>
-                            <p className="text-sm text-gray-600">
-                              De: {t.sender} <span className="font-bold opacity-80">({t.bank_name || 'Bancolombia/Nequi'})</span>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              De: {t.sender} ({t.bank_name || 'Bancolombia/Nequi'})
                             </p>
-                            <button
+                            <Button
+                              className="mt-2"
+                              size="sm"
+                              fullWidth
                               onClick={() => handleLinkBrebTransfer(t)}
                               disabled={isSearchingTransfers || isSubmitting}
-                              className="mt-2 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 rounded-lg text-sm transition-colors"
                             >
-                              Vincular Notificación
-                            </button>
+                              Vincular notificación
+                            </Button>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-xs text-gray-500 bg-gray-50 p-2 rounded">No se detectaron pagos recientes por este monto exacto.</p>
-                    )}
-                  </div>
-
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-sm font-semibold text-gray-600">
-                      Comprobante (opcional)
-                    </label>
-                    {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
-                      <GenerateTransferReceiptButton
-                        transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
-                        amount={Number(currentAmount) || 0}
-                        orderNumber={targetOrderIds.length > 1 ? `${targetOrderIds.length} comandas` : orderId}
-                        cashierName={currentUserName}
-                        disabled={isCompressing || isSubmitting}
-                        onGenerated={handleGeneratedReceipt}
-                        onError={setError}
+                      <EmptyState
+                        title="Sin transferencias por este monto"
+                        description="No se detectaron pagos recientes por el monto exacto. Puedes continuar sin vincular."
                       />
                     )}
                   </div>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    ref={cameraInputRef}
-                    onChange={handleFileChange}
-                  />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                  />
-                  {!currentPreviewUrl ? (
-                    <>
-                      <div className="flex gap-2 w-full mt-2">
-                      <button
-                        onClick={() => cameraInputRef.current?.click()}
-                        disabled={isCompressing || isSubmitting}
-                        className={`flex-1 h-28 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center gap-2 transition-all ${
-                          isCompressing
-                            ? 'border-blue-400 bg-blue-50 cursor-wait text-blue-600'
-                            : 'border-gray-300 text-gray-500 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 active:scale-95'
-                        }`}
-                      >
-                        {isCompressing ? (
-                          <div className="animate-spin rounded-full h-7 w-7 border-4 border-blue-600 border-t-transparent"></div>
-                        ) : (
-                          <>
-                            <MdCameraAlt size={32} />
-                            <div className="text-center">
-                              <span className="font-bold text-sm block">Tomar Foto</span>
-                            </div>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={isCompressing || isSubmitting}
-                        className={`flex-1 h-28 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center gap-2 transition-all ${
-                          isCompressing
-                            ? 'border-blue-400 bg-blue-50 cursor-wait text-blue-600'
-                            : 'border-gray-300 text-gray-500 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-600 active:scale-95'
-                        }`}
-                      >
-                        {isCompressing ? (
-                          <div className="animate-spin rounded-full h-7 w-7 border-4 border-blue-600 border-t-transparent"></div>
-                        ) : (
-                          <>
-                            <MdImage size={32} />
-                            <div className="text-center">
-                              <span className="font-bold text-sm block">Adjuntar Archivo</span>
-                            </div>
-                          </>
-                        )}
-                      </button>
-                      </div>
-                      <p className="mt-2 text-center text-xs text-gray-400">Sin comprobante adjunto (opcional)</p>
-                    </>
-                  ) : (
-                    <div className="relative rounded-2xl overflow-hidden border-2 border-green-300 shadow-md">
-                      <img src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
-                      <button
-                        onClick={handleRemovePhoto}
-                        disabled={isSubmitting}
-                        title="Quitar comprobante"
-                        className="absolute top-2 right-2 bg-red-600 text-white px-2.5 py-1.5 rounded-full shadow-lg hover:bg-red-700 transition-all active:scale-90 flex items-center gap-1"
-                      >
-                        <MdDelete size={18} />
-                        <span className="text-xs font-bold">Quitar</span>
-                      </button>
+
+                  {/* Evidencia opcional */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <Label>Comprobante (opcional)</Label>
+                      {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
+                        <GenerateTransferReceiptButton
+                          transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
+                          amount={Number(currentAmount) || 0}
+                          orderNumber={targetOrderIds.length > 1 ? `${targetOrderIds.length} comandas` : orderId}
+                          cashierName={currentUserName}
+                          disabled={isCompressing || isSubmitting}
+                          onGenerated={handleGeneratedReceipt}
+                          onError={setError}
+                        />
+                      )}
                     </div>
-                  )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      ref={cameraInputRef}
+                      onChange={handleFileChange}
+                    />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      ref={fileInputRef}
+                      onChange={handleFileChange}
+                    />
+                    {!currentPreviewUrl ? (
+                      <>
+                        <div className="flex gap-2 w-full">
+                          <button
+                            onClick={() => cameraInputRef.current?.click()}
+                            disabled={isCompressing || isSubmitting}
+                            className={`flex-1 h-28 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center gap-2 transition-colors ${
+                              isCompressing
+                                ? 'border-indigo-300 bg-indigo-50 cursor-wait text-indigo-600'
+                                : 'border-slate-300 text-slate-500 hover:bg-slate-50 hover:border-slate-400 hover:text-slate-700'
+                            }`}
+                          >
+                            {isCompressing ? (
+                              <Spinner className="h-7 w-7 text-indigo-600" />
+                            ) : (
+                              <>
+                                <MdCameraAlt size={32} />
+                                <span className="font-semibold text-sm">Tomar foto</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={isCompressing || isSubmitting}
+                            className={`flex-1 h-28 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center gap-2 transition-colors ${
+                              isCompressing
+                                ? 'border-indigo-300 bg-indigo-50 cursor-wait text-indigo-600'
+                                : 'border-slate-300 text-slate-500 hover:bg-slate-50 hover:border-slate-400 hover:text-slate-700'
+                            }`}
+                          >
+                            {isCompressing ? (
+                              <Spinner className="h-7 w-7 text-indigo-600" />
+                            ) : (
+                              <>
+                                <MdImage size={32} />
+                                <span className="font-semibold text-sm">Adjuntar archivo</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p className="mt-2 text-center text-xs text-slate-400">Sin comprobante adjunto (opcional)</p>
+                      </>
+                    ) : (
+                      <div className="relative rounded-2xl overflow-hidden border border-slate-200">
+                        <img src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
+                        <button
+                          onClick={handleRemovePhoto}
+                          disabled={isSubmitting}
+                          title="Quitar comprobante"
+                          className="absolute top-2 right-2 bg-white/90 text-red-600 border border-red-200 px-2.5 py-1.5 rounded-full shadow-sm hover:bg-red-50 transition-colors flex items-center gap-1"
+                        >
+                          <MdDelete size={18} />
+                          <span className="text-xs font-bold">Quitar</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
-              {error && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-                  <p className="text-xs text-red-700 font-semibold text-center">{error}</p>
-                </div>
-              )}
+              {error && <Banner tone="error">{error}</Banner>}
+            </div>
 
-              <button
-                onClick={handleAddPaymentToArray}
+            <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 shrink-0">
+              <Button
+                fullWidth
+                size="lg"
+                variant="primary"
+                loading={isCompressing}
                 disabled={isCompressing || isSubmitting}
-                className={`w-full mt-4 py-3 font-bold rounded-xl shadow transition-colors ${
-                  isCompressing || isSubmitting
-                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-gray-900 text-white hover:bg-gray-800'
-                }`}
+                onClick={handleAddPaymentToArray}
               >
                 {isCompressing ? 'Procesando imagen...' : 'Añadir a la cuenta'}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -915,11 +952,11 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
           onApply={handleApplyItemAllocations}
         />
       )}
-      
+
       {fullscreenImage && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setFullscreenImage(null)}>
-          <div className="relative max-w-full max-h-full animate-fade-in flex flex-col items-center">
-            <button 
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/90 backdrop-blur-md" onClick={() => setFullscreenImage(null)}>
+          <div className="relative max-w-full max-h-full flex flex-col items-center">
+            <button
               onClick={() => setFullscreenImage(null)}
               className="absolute -top-12 right-0 text-white bg-white/20 hover:bg-white/40 p-2 rounded-full transition-colors"
             >
