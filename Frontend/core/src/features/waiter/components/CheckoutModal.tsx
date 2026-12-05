@@ -54,6 +54,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [showItemSelection, setShowItemSelection] = useState(false);
   const [showPaymentsSummary, setShowPaymentsSummary] = useState(false);
   const [showPaymentMethodPicker, setShowPaymentMethodPicker] = useState(false);
+  const [showConfirmClose, setShowConfirmClose] = useState(false);
   const [addPaymentStep, setAddPaymentStep] = useState<0 | 1 | 2>(0);
   const [pendingItemAllocations, setPendingItemAllocations] = useState<ItemPaymentAllocation[]>([]);
   const [currentProofImage, setCurrentProofImage] = useState<File | null>(null);
@@ -610,7 +611,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                 {remaining > 0 ? (
                   <>
-                    <div className="hidden md:grid md:grid-cols-2 gap-3">
+                    <div className="hidden lg:grid lg:grid-cols-2 gap-3">
                     <button
                       onClick={() => handleStartAddingPayment('efectivo')}
                       disabled={isSubmitting}
@@ -635,7 +636,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <span className="text-xs text-slate-500">Nequi / BREB, con comprobante obligatorio</span>
                     </button>
                     </div>
-                    <p className="md:hidden text-sm text-slate-500">
+                    <p className="lg:hidden text-sm text-slate-500">
                       Pulsa <span className="font-semibold text-slate-700">Añadir pago</span> para registrar un cobro en efectivo o por transferencia.
                     </p>
                   </>
@@ -665,7 +666,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   loading={isSubmitting}
                   disabled={isSubmitting}
                   icon={isSubmitting ? undefined : <MdCheck size={20} />}
-                  onClick={handleSubmitAll}
+                  onClick={() => setShowConfirmClose(true)}
                 >
                   {isSubmitting ? 'Procesando...' : 'Confirmar y cerrar cuenta'}
                 </Button>
@@ -827,7 +828,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <Label hint="Obligatorio para transferencias">Comprobante de la transferencia</Label>
-                      {selectedTransferForCurrentPayment && (
+                      {selectedTransferForCurrentPayment ? (
                         <GenerateTransferReceiptButton
                           transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
                           amount={Number(currentAmount) || 0}
@@ -837,6 +838,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           onGenerated={handleGeneratedReceipt}
                           onError={setError}
                         />
+                      ) : (
+                        <span className="text-[11px] text-slate-400 text-right">
+                          Vincula una notificación BREB para generarlo
+                        </span>
                       )}
                     </div>
                     <input
@@ -998,6 +1003,47 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
           </div>
         )}
       </div>
+
+      {/* Modal: confirmar cierre de cuenta */}
+      <Modal
+        open={showConfirmClose}
+        onClose={() => setShowConfirmClose(false)}
+        title="Confirmar cierre de cuenta"
+        subtitle={`Mesa ${tableNumber} · ${formatMoney(totalToCollect)}`}
+        size="sm"
+        footer={
+          <div className="flex items-center gap-3">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              disabled={isSubmitting}
+              onClick={() => setShowConfirmClose(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              className="flex-1"
+              icon={<MdCheck size={18} />}
+              onClick={() => {
+                setShowConfirmClose(false);
+                handleSubmitAll();
+              }}
+            >
+              Sí, cerrar cuenta
+            </Button>
+          </div>
+        }
+      >
+        <div className="px-5 py-4 space-y-2">
+          <p className="text-sm text-slate-600">
+            ¿Seguro que deseas cerrar la cuenta de la mesa {tableNumber} con {formatMoney(totalToCollect)} cobrados?
+          </p>
+          <p className="text-xs text-slate-400">
+            La cuenta se marcará como pagada y no se podrá deshacer.
+          </p>
+        </div>
+      </Modal>
 
       {/* Modal: elegir forma de pago */}
       <Modal
