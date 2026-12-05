@@ -365,8 +365,12 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setError('El monto no puede ser mayor al saldo restante');
       return;
     }
-    // El comprobante es opcional: la evidencia puede ser la notificación BREB
-    // vinculada, un comprobante generado o una foto adjunta.
+    // Para transferencias el comprobante es OBLIGATORIO: debe existir una imagen
+    // (foto adjunta o comprobante generado desde la notificación BREB vinculada).
+    if (currentMethod === 'transferencia' && !currentProofImage) {
+      setError('Adjunta el comprobante de la transferencia (foto o comprobante generado) para continuar.');
+      return;
+    }
     const selectedItemsTotal = pendingItemAllocations.reduce((total, allocation) => total + allocation.amount, 0);
     if (pendingItemAllocations.length > 0 && Math.abs(selectedItemsTotal - amt) > 0.01) {
       setError('El monto debe coincidir con la suma de los ítems seleccionados.');
@@ -626,7 +630,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         <MdPhoneAndroid size={26} />
                       </span>
                       <span className="text-base font-bold text-slate-800">Transferencia</span>
-                      <span className="text-xs text-slate-500">Nequi / BREB, con evidencia opcional</span>
+                      <span className="text-xs text-slate-500">Nequi / BREB, con comprobante obligatorio</span>
                     </button>
                   </div>
                 ) : (
@@ -800,11 +804,11 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   )}
 
-                  {/* Evidencia opcional */}
+                  {/* Comprobante: obligatorio para transferencias */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <Label>Comprobante (opcional)</Label>
-                      {(selectedTransferForCurrentPayment || Number(currentAmount) > 0) && (
+                      <Label hint="Obligatorio para transferencias">Comprobante de la transferencia</Label>
+                      {selectedTransferForCurrentPayment && (
                         <GenerateTransferReceiptButton
                           transfer={selectedTransferForCurrentPayment as ReceiptTransferInfo | null}
                           amount={Number(currentAmount) || 0}
@@ -871,7 +875,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                             )}
                           </button>
                         </div>
-                        <p className="mt-2 text-center text-xs text-slate-400">Sin comprobante adjunto (opcional)</p>
+                        <p className="mt-2 text-center text-xs text-slate-400">Adjunta una foto o genera el comprobante para continuar</p>
                       </>
                     ) : (
                       <div className="relative rounded-2xl overflow-hidden border border-slate-200">
@@ -911,7 +915,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         {currentPreviewUrl ? (
                           <img src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
                         ) : (
-                          <span className="text-xs text-slate-400">Sin comprobante (opcional)</span>
+                          <span className="text-xs font-semibold text-red-500">Falta comprobante (obligatorio)</span>
                         )}
                       </div>
                     )}
@@ -951,8 +955,11 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <Button
                   variant="primary"
                   className="flex-1"
-                  disabled={addPaymentStep === 0 && (!currentAmount || Number(currentAmount) <= 0)}
-                  onClick={() => setAddPaymentStep(currentMethod === 'efectivo' ? 2 : 1)}
+                  disabled={
+                    (addPaymentStep === 0 && (!currentAmount || Number(currentAmount) <= 0)) ||
+                    (addPaymentStep === 1 && currentMethod === 'transferencia' && !currentPreviewUrl)
+                  }
+                  onClick={() => setAddPaymentStep(addPaymentStep === 0 ? (currentMethod === 'efectivo' ? 2 : 1) : 2)}
                 >
                   Continuar
                 </Button>
