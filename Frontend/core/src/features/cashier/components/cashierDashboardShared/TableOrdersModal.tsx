@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MdListAlt, MdAttachMoney, MdWarning, MdCheckCircle, MdCancel } from 'react-icons/md';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
@@ -69,6 +69,9 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
 
   const [page, setPage] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const suppressClickRef = useRef(false);
 
   // El carrusel de 2 columnas x 1 fila solo aplica en tablet/escritorio (>= 640px);
   // el movil conserva el listado vertical de siempre.
@@ -529,6 +532,67 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                   </div>
   );
 
+  // Navegación del carrusel por swipe/arrastre (táctil o ratón).
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (orderPages.length <= 1 || event.button !== 0) return;
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const viewportWidth = event.currentTarget.clientWidth;
+    let horizontalDrag = false;
+    let lastDeltaX = 0;
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+
+      if (!horizontalDrag) {
+        // Se espera a un gesto claramente horizontal para no romper el scroll vertical.
+        if (Math.abs(deltaX) < 8 || Math.abs(deltaY) > Math.abs(deltaX)) return;
+        horizontalDrag = true;
+        setIsDragging(true);
+      }
+
+      lastDeltaX = deltaX;
+      const atStart = safePage === 0 && deltaX > 0;
+      const atEnd = safePage >= orderPages.length - 1 && deltaX < 0;
+      setDragX(atStart || atEnd ? deltaX * 0.3 : deltaX);
+      if (Math.abs(deltaX) > 10) suppressClickRef.current = true;
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+
+      if (horizontalDrag) {
+        const threshold = Math.max(40, viewportWidth * 0.15);
+        if (lastDeltaX <= -threshold && safePage < orderPages.length - 1) {
+          setPage(safePage + 1);
+        } else if (lastDeltaX >= threshold && safePage > 0) {
+          setPage(safePage - 1);
+        }
+      }
+
+      setIsDragging(false);
+      setDragX(0);
+      // Se limpia después de que se despache el click posterior al pointerup.
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   useEffect(() => {
     if (!isOpen || !highlightOrderId) return;
 
@@ -620,54 +684,38 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                 >
                   {isDesktop ? (
                     <div className="flex min-h-0 flex-1 flex-col">
-                      <div className="relative min-h-0 flex-1 overflow-hidden px-10">
-                        {orderPages.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setPage(safePage - 1)}
-                            disabled={safePage === 0}
-                            aria-label="Página anterior"
-                            className="absolute left-0 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-lg text-slate-600 shadow-md backdrop-blur transition-colors hover:bg-white hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-30"
-                          >
-                            ‹
-                          </button>
-                        )}
+                      <div
+                        className={`relative min-h-0 flex-1 overflow-hidden ${orderPages.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'select-none' : ''}`}
+                        style={{ touchAction: 'pan-y' }}
+                        onPointerDown={handlePointerDown}
+                        onClickCapture={handleClickCapture}
+                      >
                         <div
-                          className="flex h-full transition-transform duration-300 ease-out"
-                          style={{ transform: `translateX(-${safePage * 100}%)` }}
+                          className={`h-full transition-transform duration-300 ${
+                            !isDragging && orderPages.length > 1
+                              ? safePage < orderPages.length - 1
+                                ? 'swipe-hint-next'
+                                : 'swipe-hint-prev'
+                              : ''
+                          }`}
                         >
-                          {orderPages.map((pageGroups) => (
-                            <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
-                              <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto">
-                                {pageGroups.map((group) => renderGroupCard(group))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        {orderPages.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setPage(safePage + 1)}
-                            disabled={safePage >= orderPages.length - 1}
-                            aria-label="Página siguiente"
-                            className="absolute right-0 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-lg text-slate-600 shadow-md backdrop-blur transition-colors hover:bg-white hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-30"
+                          <div
+                            className={`flex h-full ${isDragging ? '' : 'transition-transform duration-300 ease-out'}`}
+                            style={{ transform: `translateX(calc(-${safePage * 100}% + ${dragX}px))` }}
                           >
-                            ›
-                          </button>
-                        )}
+                            {orderPages.map((pageGroups) => (
+                              <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
+                                <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto">
+                                  {pageGroups.map((group) => renderGroupCard(group))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
                       </div>
 
                       {orderPages.length > 1 && (
                         <div className="mt-3 flex shrink-0 items-center justify-center gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setPage(safePage - 1)}
-                            disabled={safePage === 0}
-                            aria-label="Página anterior"
-                            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            ‹
-                          </button>
                           <div className="flex items-center gap-1.5">
                             {orderPages.map((pageGroups, index) => (
                               <button
@@ -675,24 +723,16 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                                 type="button"
                                 onClick={() => setPage(index)}
                                 aria-label={`Página ${index + 1}`}
+                                aria-current={safePage === index ? 'true' : undefined}
                                 className={`h-2 rounded-full transition-all ${
                                   safePage === index ? 'w-5 bg-indigo-600' : 'w-2 bg-slate-300 hover:bg-slate-400'
                                 }`}
                               />
                             ))}
                           </div>
-                          <span className="min-w-[64px] text-center text-xs font-semibold text-slate-500">
-                            {safePage * 2 + 1}–{Math.min(safePage * 2 + 2, groupedFilteredOrders.length)} de {groupedFilteredOrders.length}
+                          <span className="text-xs font-semibold text-slate-500">
+                            {safePage * 2 + 1}–{Math.min(safePage * 2 + 2, displayedGroups.length)} de {displayedGroups.length}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => setPage(safePage + 1)}
-                            disabled={safePage >= orderPages.length - 1}
-                            aria-label="Página siguiente"
-                            className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            ›
-                          </button>
                         </div>
                       )}
                     </div>

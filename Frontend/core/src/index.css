@@ -93,4 +93,45 @@
   display: none;  /* Chrome, Safari y Opera */
 }
 
+/* Aviso sutil de swipe en el carrusel del gestor de mesas:
+   las tarjetas se "estiran" suavemente hacia donde hay mas ordenes */
+@keyframes swipeHintNext {
+  0%, 68%, 100% {
+    transform: translateX(0);
+  }
+  78% {
+    transform: translateX(-12px);
+  }
+  88% {
+    transform: translateX(-7px);
+  }
+}
+
+@keyframes swipeHintPrev {
+  0%, 68%, 100% {
+    transform: translateX(0);
+  }
+  78% {
+    transform: translateX(12px);
+  }
+  88% {
+    transform: translateX(7px);
+  }
+}
+
+.swipe-hint-next {
+  animation: swipeHintNext 3.4s ease-in-out infinite;
+}
+
+.swipe-hint-prev {
+  animation: swipeHintPrev 3.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-hint-next,
+  .swipe-hint-prev {
+    animation: none;
+  }
+}
+
 
