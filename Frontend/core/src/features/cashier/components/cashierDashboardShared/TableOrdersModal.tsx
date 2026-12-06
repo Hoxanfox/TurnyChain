@@ -87,6 +87,19 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, []);
 
+  // Escritorio (>= 1024px): 3 columnas x 1 fila. Tablet: 2 columnas x 1 fila.
+  const [isWide, setIsWide] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (event: MediaQueryListEvent) => setIsWide(event.matches);
+    setIsWide(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
   const orderMatchesTab = (order: Order) => {
     if (filterTab === 'all') return true;
     if (filterTab === 'to_collect') return isPorCobrarStatus(order.status);
@@ -161,7 +174,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     })).filter((group) => groupMatchesTab(group.members));
   }, [orders, filterTab]);
 
-  const ORDER_PAGE_SIZE = 2;
+  const ORDER_PAGE_SIZE = isWide ? 3 : 2;
 
   // En tablet/escritorio el grupo mas reciente va primero (orden descendente).
   // En movil se mantiene el orden ascendente actual del listado vertical.
@@ -170,14 +183,14 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     [groupedFilteredOrders, isDesktop]
   );
 
-  // Paginas de 2 grupos: nunca mas de 2 columnas x 1 fila visibles.
+  // Paginas completas: 3 grupos en escritorio, 2 en tablet. Nunca mas de una fila.
   const orderPages = useMemo(() => {
     const pages: Array<typeof groupedFilteredOrders> = [];
     for (let index = 0; index < displayedGroups.length; index += ORDER_PAGE_SIZE) {
       pages.push(displayedGroups.slice(index, index + ORDER_PAGE_SIZE));
     }
     return pages;
-  }, [displayedGroups]);
+  }, [displayedGroups, ORDER_PAGE_SIZE]);
 
   const safePage = Math.min(page, Math.max(0, orderPages.length - 1));
 
@@ -705,7 +718,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                           >
                             {orderPages.map((pageGroups) => (
                               <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
-                                <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto">
+                                <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto lg:grid-cols-3">
                                   {pageGroups.map((group) => renderGroupCard(group))}
                                 </div>
                               </div>
@@ -731,7 +744,7 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                             ))}
                           </div>
                           <span className="text-xs font-semibold text-slate-500">
-                            {safePage * 2 + 1}–{Math.min(safePage * 2 + 2, displayedGroups.length)} de {displayedGroups.length}
+                            {safePage * ORDER_PAGE_SIZE + 1}–{Math.min(safePage * ORDER_PAGE_SIZE + ORDER_PAGE_SIZE, displayedGroups.length)} de {displayedGroups.length}
                           </span>
                         </div>
                       )}
