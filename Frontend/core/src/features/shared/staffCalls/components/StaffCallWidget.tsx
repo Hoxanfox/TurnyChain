@@ -27,13 +27,6 @@ interface UserOption {
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
-const QUICK_MESSAGES = [
-  'Por favor ven a caja',
-  'Necesito una mano en mesa',
-  'Trae cambio, por favor',
-  'Revisa una cuenta conmigo',
-];
-
 /**
  * StaffCallWidget es el botón de "llamar" entre personal: abre un panel para
  * enviar un llamado rápido y ver los pendientes, y muestra una alerta con
@@ -119,11 +112,12 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
         onClick={() => setOpen(true)}
         aria-label="Llamar al personal"
         title="Llamar al personal"
-        className="relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        className="relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 bg-white/15 px-3 font-semibold text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
       >
         <MdCampaign aria-hidden="true" focusable="false" className="text-xl" />
+        <span className="hidden sm:inline">Llamar</span>
         {pending.length > 0 && (
-          <span className="absolute -top-1 -right-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
+          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
             {pending.length > 9 ? '9+' : pending.length}
           </span>
         )}
@@ -131,26 +125,26 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
 
       {open && (
         <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Llamados del personal"
         >
           <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-teal-600 to-indigo-700 px-4 py-3 text-white">
-              <h2 className="flex items-center gap-2 text-lg font-bold">
-                <FaBell /> Llamados del personal
+            <div className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
+              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-800">
+                <FaBell className="text-teal-600" /> Llamados del personal
               </h2>
               <button
                 onClick={() => setOpen(false)}
                 aria-label="Cerrar"
-                className="rounded-full p-2 hover:bg-white/20"
+                className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <FaTimes />
               </button>
             </div>
 
-            <div className="space-y-4 overflow-y-auto p-4">
+            <div className="space-y-4 overflow-y-auto p-5">
               {error && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                   {error}
@@ -163,24 +157,8 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
               )}
 
               {/* Enviar llamado */}
-              <section className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <h3 className="mb-2 text-sm font-semibold text-slate-800">Enviar llamado</h3>
-
-                <div className="mb-2 flex flex-wrap gap-2">
-                  {QUICK_MESSAGES.map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => setMessage(m)}
-                      className={`rounded-full border px-3 py-1 text-xs transition ${
-                        message === m
-                          ? 'border-teal-600 bg-teal-600 text-white'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
+              <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <h3 className="mb-3 text-sm font-semibold text-slate-800">Enviar llamado</h3>
 
                 <textarea
                   value={message}
@@ -188,7 +166,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
                   placeholder="Escribe un mensaje corto (opcional)"
                   rows={2}
                   maxLength={255}
-                  className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
+                  className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
                 />
 
                 <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -231,7 +209,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
                 <button
                   onClick={handleSend}
                   disabled={sending}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 font-semibold text-white transition hover:bg-teal-700 disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-600 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-teal-700 active:scale-[0.99] disabled:opacity-60"
                 >
                   <FaPaperPlane /> {sending ? 'Enviando…' : 'Enviar llamado'}
                 </button>
