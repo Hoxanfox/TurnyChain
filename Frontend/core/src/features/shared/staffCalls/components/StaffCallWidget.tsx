@@ -110,7 +110,10 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
     }
   };
 
-  const counterpartOptions = users.filter((u) => u.role === targetRole);
+  // Cualquier usuario puede ser destinatario (el cajero también puede llamar a
+  // cualquier mesero). Se excluye al propio usuario para no auto-llamarse.
+  const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('user_id') : null;
+  const counterpartOptions = users.filter((u) => u.id !== currentUserId);
 
   return (
     <>
@@ -211,13 +214,13 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
                   </label>
 
                   <label className="text-xs font-medium text-slate-600">
-                    Persona (opcional)
+                    Persona (cualquier mesero o cajero)
                     <select
                       value={targetUser}
                       onChange={(e) => setTargetUser(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"
                     >
-                      <option value="">Por rol</option>
+                      <option value="">Solo por rol</option>
                       {counterpartOptions.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.username} ({u.role})
