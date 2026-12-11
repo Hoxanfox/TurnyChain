@@ -14,6 +14,7 @@ import accompanimentsReducer from '../features/admin/components/accompaniments/a
 import backendLogsReducer from '../features/admin/api/backendLogsSlice.ts';
 import invoiceHistoryReducer from '../features/cashier/components/cashierDashboardMobile/api/invoiceHistorySlice';
 import waiterStatsReducer from '../features/cashier/components/cashierDashboardMobile/api/waiterStatsSlice';
+import staffCallsReducer from '../features/shared/staffCalls/api/staffCallsSlice';
 
 const appReducer = combineReducers({
   auth: authReducer,
@@ -27,6 +28,7 @@ const appReducer = combineReducers({
   backendLogs: backendLogsReducer,
   invoiceHistory: invoiceHistoryReducer,
   waiterStats: waiterStatsReducer,
+  staffCalls: staffCallsReducer,
 });
 
 const rootReducer: typeof appReducer = (state, action) => {

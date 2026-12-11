@@ -6,6 +6,7 @@ import type { AppDispatch, RootState } from '../../../../../app/store';
 import type { UserRole } from '../../../../../types/auth';
 import { useSelector } from 'react-redux';
 import { useAttendanceAlert } from '../../../hooks/useAttendanceAlert';
+import StaffCallWidget from '../../../../../features/shared/staffCalls/components/StaffCallWidget';
 
 interface CashierMobileHeaderProps {
   porCobrarCount: number;
@@ -116,6 +117,7 @@ export const CashierMobileHeader: React.FC<CashierMobileHeaderProps> = ({
 
         {/* Lado derecho: Perfil */}
         <div className="flex items-center gap-2 relative">
+          <StaffCallWidget role="cajero" />
           <button 
             onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
             className="w-10 h-10 rounded-full bg-indigo-50 border-2 border-indigo-100 flex items-center justify-center text-indigo-600 hover:bg-indigo-100 hover:border-indigo-200 transition-all active:scale-95 overflow-hidden"

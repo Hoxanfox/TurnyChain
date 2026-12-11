@@ -75,6 +75,9 @@ func main() {
 	if err := applyBlockchainBackupMigrations(db); err != nil {
 		log.Fatalf("Error aplicando migraciones de respaldo blockchain: %v", err)
 	}
+	if err := repository.EnsureStaffCallSchema(db); err != nil {
+		log.Fatalf("Error aplicando migración de llamados entre personal: %v", err)
+	}
 
 	wsHub := wshub.NewHub()
 	go wsHub.Run()
@@ -110,6 +113,7 @@ func main() {
 	employeeRepo := repository.NewEmployeeRepository(db)
 	attendanceRepo := repository.NewAttendanceRepository(db)
 	stockRepo := repository.NewStockRepository(db)
+	staffCallRepo := repository.NewStaffCallRepository(db)
 
 	// Servicios
 	userService := service.NewUserService(userRepo, sessionRepo)
@@ -134,6 +138,7 @@ func main() {
 	employeeService := service.NewEmployeeService(employeeRepo)
 	attendanceService := service.NewAttendanceService(attendanceRepo, employeeRepo)
 	stockService := service.NewStockService(stockRepo, wsHub)
+	staffCallService := service.NewStaffCallService(staffCallRepo, wsHub)
 
 	// Iniciar worker de reinicio diario: libera las reservas de items al cambiar el día.
 	StartDayResetWorker(stockService)
@@ -178,6 +183,7 @@ func main() {
 	employeeHandler := handler.NewEmployeeHandler(employeeService)
 	attendanceHandler := handler.NewAttendanceHandler(attendanceService, wsHub)
 	stockHandler := handler.NewStockHandler(stockService)
+	staffCallHandler := handler.NewStaffCallHandler(staffCallService, userRepo)
 
 	// Iniciar IMAP Service en background
 	imapService := service.NewImapService(settingService, bankTransferHandler)
@@ -280,6 +286,12 @@ func main() {
 	// Fase 7: lo que hay en la dirección del contrato (transacciones y comandas).
 	app.Get("/api/blockchain/backup/contract/transactions", middleware.Protected(sessionRepo), blockchainBackupHandler.ListContractTransactions)
 	app.Get("/api/blockchain/backup/contract/events", middleware.Protected(sessionRepo), blockchainBackupHandler.ListContractEvents)
+
+	// Llamados rápidos entre meseros y cajeros (vibración + sonido en tiempo real).
+	app.Post("/api/calls", middleware.Protected(sessionRepo), staffCallHandler.CreateCall)
+	app.Get("/api/calls/mine", middleware.Protected(sessionRepo), staffCallHandler.ListPending)
+	app.Post("/api/calls/:id/ack", middleware.Protected(sessionRepo), staffCallHandler.Acknowledge)
+	app.Post("/api/calls/:id/cancel", middleware.Protected(sessionRepo), staffCallHandler.Cancel)
 
 	for _, route := range app.GetRoutes() {
 		if strings.Contains(route.Path, "backup") {
