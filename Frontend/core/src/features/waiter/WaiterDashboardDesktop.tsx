@@ -44,6 +44,7 @@ import {
   isClientOnline,
   type CustomizationData
 } from './utils/waiterUtils.ts';
+import StaffCallWidget from '../shared/staffCalls/components/StaffCallWidget';
 import DeliveryInfoModal from './components/DeliveryInfoModal';
 // Importar toast para versión desktop
 import toast, { Toaster } from 'react-hot-toast';
@@ -800,6 +801,7 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
             </h1>
           </div>
           <div className="flex gap-3 items-center z-10">
+            <StaffCallWidget role={user?.role === 'cajero' ? 'cajero' : 'mesero'} />
             <button 
               onClick={() => setShowQRModal(true)}
               aria-label="Mostrar código QR"

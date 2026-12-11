@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LogoutButton from '../../../../components/LogoutButton';
 import { useAttendanceAlert } from '../../hooks/useAttendanceAlert';
+import StaffCallWidget from '../../../../features/shared/staffCalls/components/StaffCallWidget';
 
 interface CashierHeaderProps {
   pendingVerificationCount: number;
@@ -132,6 +133,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
               )}
             </button>
           )}
+          <StaffCallWidget role="cajero" />
           <button
             onClick={onToggleStats}
             className="px-4 py-2 bg-white text-purple-600 rounded-lg hover:bg-purple-50 transition-all font-semibold shadow-lg hover:shadow-xl transform hover:scale-105"

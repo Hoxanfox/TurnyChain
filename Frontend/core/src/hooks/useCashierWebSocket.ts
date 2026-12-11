@@ -211,6 +211,15 @@ export const useCashierWebSocket = (
           // CashierDashboard reenvía este evento a los componentes de asistencias.
           break;
 
+        case 'STAFF_CALL':
+          // Llamado rápido entre personal: lo consume useStaffCall (vibración + sonido).
+          window.dispatchEvent(new CustomEvent('staff_call', { detail: message.payload }));
+          break;
+
+        case 'STAFF_CALL_ACK':
+          window.dispatchEvent(new CustomEvent('staff_call_ack', { detail: message.payload }));
+          break;
+
         default:
           console.log('📬 [Cajero] Evento no manejado:', message.type);
       }

@@ -52,6 +52,7 @@ import TransfersSlide from './slides/TransfersSlide';
 // Importar hook de media query y vista desktop
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import WaiterDashboardDesktop from './WaiterDashboardDesktop';
+import StaffCallWidget from '../shared/staffCalls/components/StaffCallWidget';
 import { useWaiterWebSocket } from '../../hooks/useWaiterWebSocket';
 
 // Importar funciones y tipos comunes del feature
@@ -1000,6 +1001,7 @@ const WaiterDashboard: React.FC = () => {
             </h1>
           </div>
           <div className="z-10 flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <StaffCallWidget role={user?.role === 'cajero' ? 'cajero' : 'mesero'} />
             <button
               onClick={() => {
                 swiperRef.current?.slideTo(4);
