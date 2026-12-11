@@ -25,12 +25,19 @@ func NewStaffCallHandler(s service.StaffCallService, userRepo repository.UserRep
 func (h *StaffCallHandler) staffCallerFromLocals(c *fiber.Ctx) (service.StaffCaller, error) {
 	caller := service.StaffCaller{}
 
-	rawID, ok := c.Locals("user_id").(string)
-	if !ok || rawID == "" {
-		return caller, fiber.ErrUnauthorized
-	}
-	id, err := uuid.Parse(rawID)
-	if err != nil {
+	// user_id llega como uuid.UUID (no como string): hay que aceptar ambos tipos
+	// para no devolver 401 por una aserción de tipo fallida.
+	var id uuid.UUID
+	switch v := c.Locals("user_id").(type) {
+	case uuid.UUID:
+		id = v
+	case string:
+		parsed, err := uuid.Parse(v)
+		if err != nil {
+			return caller, fiber.ErrUnauthorized
+		}
+		id = parsed
+	default:
 		return caller, fiber.ErrUnauthorized
 	}
 	caller.ID = id
@@ -45,7 +52,7 @@ func (h *StaffCallHandler) staffCallerFromLocals(c *fiber.Ctx) (service.StaffCal
 		}
 	}
 	if caller.Username == "" {
-		caller.Username = rawID[:8]
+		caller.Username = id.String()[:8]
 	}
 	return caller, nil
 }
