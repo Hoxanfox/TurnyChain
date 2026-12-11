@@ -133,7 +133,6 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
               )}
             </button>
           )}
-          <StaffCallWidget role="cajero" />
           <button
             onClick={onToggleStats}
             className="px-4 py-2 bg-white text-purple-600 rounded-lg hover:bg-purple-50 transition-all font-semibold shadow-lg hover:shadow-xl transform hover:scale-105"
@@ -178,6 +177,7 @@ export const CashierHeader: React.FC<CashierHeaderProps> = ({
 
             {isActionsMenuOpen && (
               <div className="absolute right-0 mt-2 w-56 rounded-xl bg-white shadow-2xl border border-indigo-100 overflow-hidden z-50">
+                <StaffCallWidget role="cajero" variant="menu" />
                 <button
                   onClick={() => {
                     onOpenPrintSettings();

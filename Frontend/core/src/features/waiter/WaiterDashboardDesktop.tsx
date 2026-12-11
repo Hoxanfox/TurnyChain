@@ -44,7 +44,6 @@ import {
   isClientOnline,
   type CustomizationData
 } from './utils/waiterUtils.ts';
-import StaffCallWidget from '../shared/staffCalls/components/StaffCallWidget';
 import DeliveryInfoModal from './components/DeliveryInfoModal';
 // Importar toast para versión desktop
 import toast, { Toaster } from 'react-hot-toast';
@@ -53,7 +52,8 @@ import './styles/Gamification.css';
 import { getTableOccupancyStatus } from './utils/tableOccupancy';
 import { syncCartReservations, releaseCartReservations, getManagedStock } from '../inventory/api/managedStockAPI';
 import { stockUpdated } from '../admin/components/menu/api/menuSlice';
-import { MdAdd, MdArrowBack, MdHistory, MdStars, MdToday, MdWarning } from 'react-icons/md';
+import { MdAdd, MdArrowBack, MdBuild, MdHistory, MdStars, MdToday, MdWarning } from 'react-icons/md';
+import StaffCallWidget from '../shared/staffCalls/components/StaffCallWidget';
 
 interface WaiterDashboardDesktopProps {
   sendMessage?: (type: string, payload: any) => void;
@@ -201,6 +201,7 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
 
   const [showQRModal, setShowQRModal] = useState(false);
   const [showPanicModal, setShowPanicModal] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
 
   // 🆕 MEJORA UX #1: Persistencia del carrito (versión desktop)
   useEffect(() => {
@@ -801,7 +802,6 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
             </h1>
           </div>
           <div className="flex gap-3 items-center z-10">
-            <StaffCallWidget role={user?.role === 'cajero' ? 'cajero' : 'mesero'} />
             <button 
               onClick={() => setShowQRModal(true)}
               aria-label="Mostrar código QR"
@@ -850,6 +850,32 @@ const WaiterDashboardDesktop: React.FC<WaiterDashboardDesktopProps> = ({
               <MdAdd aria-hidden="true" focusable="false" className="text-lg" />
               Comanda Adicional
             </button>
+            {/* Menú Herramientas (igual que en móvil) */}
+            <div className="relative">
+              <button
+                onClick={() => setShowToolsMenu(!showToolsMenu)}
+                data-tools-menu-trigger="true"
+                aria-label="Herramientas"
+                aria-expanded={showToolsMenu}
+                title="Herramientas"
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-white/30 text-white shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                  showToolsMenu ? 'bg-white/30' : 'bg-white/15 hover:bg-white/25'
+                }`}
+              >
+                <MdBuild aria-hidden="true" focusable="false" className="text-xl" />
+              </button>
+
+              {showToolsMenu && (
+                <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl overflow-hidden z-50 border border-gray-100 animate-fade-in">
+                  <div className="py-1">
+                    <StaffCallWidget
+                      role={user?.role === 'cajero' ? 'cajero' : 'mesero'}
+                      variant="menu"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
             <WaiterProfileMenu />
           </div>
         </header>

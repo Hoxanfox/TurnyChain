@@ -117,7 +117,6 @@ export const CashierMobileHeader: React.FC<CashierMobileHeaderProps> = ({
 
         {/* Lado derecho: Perfil */}
         <div className="flex items-center gap-2 relative">
-          <StaffCallWidget role="cajero" />
           <button 
             onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
             className="w-10 h-10 rounded-full bg-indigo-50 border-2 border-indigo-100 flex items-center justify-center text-indigo-600 hover:bg-indigo-100 hover:border-indigo-200 transition-all active:scale-95 overflow-hidden"
@@ -148,6 +147,7 @@ export const CashierMobileHeader: React.FC<CashierMobileHeaderProps> = ({
                     {roles.map(role => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
                   </select>
                 )}
+                <StaffCallWidget role="cajero" variant="menu" />
                 <button
                   onClick={handleLogout}
                   className="w-full text-left px-4 py-3 text-red-600 font-semibold hover:bg-red-50 flex items-center gap-2 transition-colors"

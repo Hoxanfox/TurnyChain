@@ -17,6 +17,8 @@ import { useStaffCall } from '../hooks/useStaffCall';
 interface StaffCallWidgetProps {
   /** Rol del usuario que ve el widget. */
   role: 'mesero' | 'cajero';
+  /** 'button' (botón del header) o 'menu' (ítem dentro del menú Herramientas). */
+  variant?: 'button' | 'menu';
 }
 
 interface UserOption {
@@ -32,7 +34,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
  * enviar un llamado rápido y ver los pendientes, y muestra una alerta con
  * vibración y sonido cuando llega uno nuevo.
  */
-const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
+const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'button' }) => {
   const token = useSelector((state: RootState) => state.auth.token);
   const {
     pending,
@@ -112,12 +114,16 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role }) => {
         onClick={() => setOpen(true)}
         aria-label="Llamar al personal"
         title="Llamar al personal"
-        className="relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 bg-white/15 px-3 font-semibold text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        className={
+          variant === 'menu'
+            ? 'w-full text-left px-4 py-3 hover:bg-teal-50 text-gray-700 font-medium flex items-center gap-3 transition-colors border-t border-gray-50'
+            : 'relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 bg-white/15 px-3 font-semibold text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
+        }
       >
-        <MdCampaign aria-hidden="true" focusable="false" className="text-xl" />
-        <span className="hidden sm:inline">Llamar</span>
+        <MdCampaign aria-hidden="true" focusable="false" className="text-xl text-teal-600" />
+        <span>Llamar</span>
         {pending.length > 0 && (
-          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
+          <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
             {pending.length > 9 ? '9+' : pending.length}
           </span>
         )}
