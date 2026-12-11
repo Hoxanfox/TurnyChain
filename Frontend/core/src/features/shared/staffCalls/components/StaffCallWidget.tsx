@@ -8,11 +8,9 @@ import {
   FaTimes,
 } from 'react-icons/fa';
 import { MdCampaign } from 'react-icons/md';
-import type { RootState } from '../../../../../app/store';
+import type { RootState } from '../../../../app/store';
 import {
-  errMessage,
   type CreateStaffCallRequest,
-  type StaffCall,
 } from '../api/staffCallsAPI';
 import { useStaffCall } from '../hooks/useStaffCall';
 
