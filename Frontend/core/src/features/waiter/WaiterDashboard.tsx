@@ -1001,7 +1001,6 @@ const WaiterDashboard: React.FC = () => {
             </h1>
           </div>
           <div className="z-10 flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <StaffCallWidget role={user?.role === 'cajero' ? 'cajero' : 'mesero'} />
             <button
               onClick={() => {
                 swiperRef.current?.slideTo(4);
@@ -1051,6 +1050,7 @@ const WaiterDashboard: React.FC = () => {
               {showToolsMenu && (
                 <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl overflow-hidden z-50 border border-gray-100 animate-fade-in">
                   <div className="py-1">
+                    <StaffCallWidget role={user?.role === 'cajero' ? 'cajero' : 'mesero'} variant="menu" />
                     <button
                       onClick={() => {
                         setShowToolsMenu(false);
