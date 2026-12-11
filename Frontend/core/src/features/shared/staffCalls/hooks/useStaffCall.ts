@@ -97,7 +97,9 @@ export function useStaffCall(token: string | null): UseStaffCallResult {
     }
   }, [dispatch]);
 
-  // Carga inicial de pendientes.
+  // Carga perezosa: NO se consulta al montar el header (evita que un error de
+  // red o un 401 puntual saque al usuario del dashboard). Los pendientes se
+  // cargan al abrir el panel y después de cada acción.
   useEffect(() => {
     if (token) void refresh();
   }, [token, refresh]);
