@@ -46,34 +46,89 @@ function ensureAudioContext(): AudioContext | null {
   }
 }
 
-/** playChime reproduce un "ding" corto y discreto para avisar de un llamado. */
-export function playChime(): void {
+/**
+ * playTrumpet reproduce una fanfarria corta de trompeta (suave) para avisar
+ * de un llamado. El timbre se sintetiza con un diente de sierra + filtro
+ * pasabajos con envolvente (tipo "brass"), vibrato ligero y volumen bajo:
+ * suena como una trompeta sin ser duro ni estridente.
+ */
+export function playTrumpet(): void {
   const ctx = ensureAudioContext();
   if (!ctx) return;
 
-  const notes = [880, 1174.66]; // A5, D6
   const now = ctx.currentTime;
 
-  notes.forEach((freq, index) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now + index * 0.12);
+  // Fanfarria de 3 notas ascendentes (Sol4 → Do5 → Mi5), como un toque de trompeta.
+  const fanfare: Array<{ freq: number; start: number; duration: number }> = [
+    { freq: 392.0, start: 0, duration: 0.2 },
+    { freq: 523.25, start: 0.2, duration: 0.2 },
+    { freq: 659.25, start: 0.4, duration: 0.7 },
+  ];
 
-    const start = now + index * 0.12;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+  const master = ctx.createGain();
+  master.gain.value = 0.12; // volumen general suave
+  master.connect(ctx.destination);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(start);
-    osc.stop(start + 0.3);
+  fanfare.forEach(({ freq, start, duration }) => {
+    const t = now + start;
+
+    // Oscilador principal (diente de sierra = armónicos de metal).
+    const saw = ctx.createOscillator();
+    saw.type = 'sawtooth';
+    saw.frequency.setValueAtTime(freq, t);
+
+    // Octava arriba en triángulo, aporta brillo sin aspereza.
+    const shimmer = ctx.createOscillator();
+    shimmer.type = 'triangle';
+    shimmer.frequency.setValueAtTime(freq * 2, t);
+    const shimmerGain = ctx.createGain();
+    shimmerGain.gain.value = 0.22;
+
+    // Filtro pasabajos con envolvente: abre rápido al ataque y cierra al final,
+    // que es lo que le da el carácter de trompeta.
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 1;
+    filter.frequency.setValueAtTime(freq * 2, t);
+    filter.frequency.linearRampToValueAtTime(freq * 5, t + 0.06);
+    filter.frequency.linearRampToValueAtTime(freq * 2.5, t + duration);
+
+    // Envolvente de amplitud: ataque corto pero no seco, caída suave.
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(0.8, t + 0.05);
+    amp.gain.setValueAtTime(0.8, t + duration * 0.55);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+    // Vibrato leve, típico de quien sopla una trompeta.
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.5;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = freq * 0.006;
+    lfo.connect(lfoGain);
+    lfoGain.connect(saw.frequency);
+    lfoGain.connect(shimmer.frequency);
+
+    saw.connect(filter);
+    shimmer.connect(shimmerGain);
+    shimmerGain.connect(filter);
+    filter.connect(amp);
+    amp.connect(master);
+
+    saw.start(t);
+    saw.stop(t + duration + 0.05);
+    shimmer.start(t);
+    shimmer.stop(t + duration + 0.05);
+    lfo.start(t);
+    lfo.stop(t + duration + 0.05);
   });
 }
 
-/** notifyCall ejecuta vibración + sonido para un llamado entrante. */
+/** playChime se mantiene como alias por compatibilidad. */
+export const playChime = playTrumpet;
+
+/** notifyCall ejecuta vibración + trompeta para un llamado entrante. */
 export function notifyCall(kind = 'call'): void {
   vibrateForCall(kind);
-  playChime();
+  playTrumpet();
 }

@@ -6,7 +6,6 @@ import type { AppDispatch, RootState } from '../../../../../app/store';
 import type { UserRole } from '../../../../../types/auth';
 import { useSelector } from 'react-redux';
 import { useAttendanceAlert } from '../../../hooks/useAttendanceAlert';
-import StaffCallWidget from '../../../../../features/shared/staffCalls/components/StaffCallWidget';
 
 interface CashierMobileHeaderProps {
   porCobrarCount: number;
@@ -147,7 +146,6 @@ export const CashierMobileHeader: React.FC<CashierMobileHeaderProps> = ({
                     {roles.map(role => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
                   </select>
                 )}
-                <StaffCallWidget role="cajero" variant="menu" />
                 <button
                   onClick={handleLogout}
                   className="w-full text-left px-4 py-3 text-red-600 font-semibold hover:bg-red-50 flex items-center gap-2 transition-colors"
