@@ -34,15 +34,18 @@ func NewBankTransferRepository(db *sql.DB) BankTransferRepository {
 		)
 	`)
 	_, _ = db.Exec(`ALTER TABLE bank_transfers ALTER COLUMN timestamp TYPE TIMESTAMPTZ;`)
+	// Columnas nuevas del formato Bancolombia "Alertas y Notificaciones" (Bre-B).
+	_, _ = db.Exec(`ALTER TABLE bank_transfers ADD COLUMN IF NOT EXISTS account_tail VARCHAR(10)`)
+	_, _ = db.Exec(`ALTER TABLE bank_transfers ADD COLUMN IF NOT EXISTS payment_key VARCHAR(255)`)
 	return &bankTransferRepository{db: db}
 }
 
 func (r *bankTransferRepository) Create(t *domain.BankTransfer) error {
 	query := `
-		INSERT INTO bank_transfers (id, sender, amount, bank_name, timestamp, is_used, raw_text)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO bank_transfers (id, sender, amount, bank_name, timestamp, is_used, raw_text, account_tail, payment_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 	`
-	_, err := r.db.Exec(query, t.ID, t.Sender, t.Amount, t.BankName, t.Timestamp, t.IsUsed, t.RawText)
+	_, err := r.db.Exec(query, t.ID, t.Sender, t.Amount, t.BankName, t.Timestamp, t.IsUsed, t.RawText, t.AccountTail, t.PaymentKey)
 	return err
 }
 
@@ -60,7 +63,8 @@ func (r *bankTransferRepository) GetPaginatedRecent(offset, limit int) ([]domain
 	}
 
 	query := `
-		SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text
+		SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text,
+			COALESCE(account_tail, ''), COALESCE(payment_key, '')
 		FROM bank_transfers
 		WHERE timestamp >= $1
 		ORDER BY timestamp DESC
@@ -76,7 +80,7 @@ func (r *bankTransferRepository) GetPaginatedRecent(offset, limit int) ([]domain
 	for rows.Next() {
 		var t domain.BankTransfer
 		var orderID sql.NullString
-		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &orderID, &t.RawText); err != nil {
+		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &orderID, &t.RawText, &t.AccountTail, &t.PaymentKey); err != nil {
 			return nil, 0, err
 		}
 		
@@ -100,7 +104,8 @@ func (r *bankTransferRepository) MarkAsUsed(transferID string, orderID string) e
 
 func (r *bankTransferRepository) GetUnusedByAmount(amount float64) ([]domain.BankTransfer, error) {
 	query := `
-		SELECT id, sender, amount, bank_name, timestamp, is_used, raw_text
+		SELECT id, sender, amount, bank_name, timestamp, is_used, raw_text,
+			COALESCE(account_tail, ''), COALESCE(payment_key, '')
 		FROM bank_transfers
 		WHERE amount = $1 AND is_used = false
 		ORDER BY timestamp DESC
@@ -114,7 +119,7 @@ func (r *bankTransferRepository) GetUnusedByAmount(amount float64) ([]domain.Ban
 	transfers := make([]domain.BankTransfer, 0)
 	for rows.Next() {
 		var t domain.BankTransfer
-		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &t.RawText); err != nil {
+		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &t.RawText, &t.AccountTail, &t.PaymentKey); err != nil {
 			return nil, err
 		}
 		
@@ -149,7 +154,8 @@ func (r *bankTransferRepository) SearchTransfers(startTime, endTime time.Time, a
 
 	if amount != nil {
 		query = `
-			SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text
+			SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text,
+				COALESCE(account_tail, ''), COALESCE(payment_key, '')
 			FROM bank_transfers
 			WHERE timestamp >= $1 AND timestamp <= $2 AND amount = $3
 			ORDER BY timestamp DESC
@@ -158,7 +164,8 @@ func (r *bankTransferRepository) SearchTransfers(startTime, endTime time.Time, a
 		queryArgs = []interface{}{startTime, endTime, *amount, limit, offset}
 	} else {
 		query = `
-			SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text
+			SELECT id, sender, amount, bank_name, timestamp, is_used, order_id, raw_text,
+				COALESCE(account_tail, ''), COALESCE(payment_key, '')
 			FROM bank_transfers
 			WHERE timestamp >= $1 AND timestamp <= $2
 			ORDER BY timestamp DESC
@@ -177,7 +184,7 @@ func (r *bankTransferRepository) SearchTransfers(startTime, endTime time.Time, a
 	for rows.Next() {
 		var t domain.BankTransfer
 		var orderID sql.NullString
-		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &orderID, &t.RawText); err != nil {
+		if err := rows.Scan(&t.ID, &t.Sender, &t.Amount, &t.BankName, &t.Timestamp, &t.IsUsed, &orderID, &t.RawText, &t.AccountTail, &t.PaymentKey); err != nil {
 			return nil, 0, err
 		}
 		

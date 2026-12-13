@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"log"
 	"strconv"
 	"time"
@@ -43,8 +44,13 @@ func (h *BankTransferHandler) HandleWebhook(c *fiber.Ctx) error {
 }
 
 // ProcessEmail implements service.EmailProcessor for IMAP background worker
-func (h *BankTransferHandler) ProcessEmail(subject string, body string) error {
-	transfer, err := h.service.ProcessEmailWebhook(body)
+func (h *BankTransferHandler) ProcessEmail(from string, subject string, body string) error {
+	transfer, err := h.service.ProcessBankEmail(from, body)
+	if errors.Is(err, service.ErrUntrustedSender) {
+		// No es una alerta bancaria (correo personal u otro): se ignora a propósito.
+		log.Printf("[BREB] Correo ignorado por remitente %q (asunto: %s)\n", from, subject)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
@@ -8,8 +9,13 @@ import (
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/utils"
 )
 
+// ErrUntrustedSender indica que el correo no viene de un remitente bancario
+// conocido y se ignora a propósito (no es una alerta de pago).
+var ErrUntrustedSender = errors.New("remitente no confiable: correo ignorado")
+
 type BankTransferService interface {
 	ProcessEmailWebhook(rawText string) (*domain.BankTransfer, error)
+	ProcessBankEmail(from, rawText string) (*domain.BankTransfer, error)
 	GetPaginatedRecent(offset, limit int) ([]domain.BankTransfer, int, error)
 	GetUnusedByAmount(amount float64) ([]domain.BankTransfer, error)
 	MarkAsUsed(transferID string, orderID string) error
@@ -25,8 +31,9 @@ func NewBankTransferService(repo repository.BankTransferRepository) BankTransfer
 }
 
 func (s *bankTransferService) ProcessEmailWebhook(rawText string) (*domain.BankTransfer, error) {
-	// Parse the email text
-	transfer, err := utils.ParseNequiEmail(rawText)
+	// Parse the email text (prueba cada formato conocido: Bancolombia Bre-B,
+	// Nequi histórico, y los que se agreguen).
+	transfer, err := utils.ParseTransferEmail(rawText)
 	if err != nil {
 		return nil, err
 	}
@@ -37,6 +44,15 @@ func (s *bankTransferService) ProcessEmailWebhook(rawText string) (*domain.BankT
 	}
 
 	return transfer, nil
+}
+
+// ProcessBankEmail procesa un correo entrante del IMAP validando primero que
+// el remitente sea una alerta bancaria conocida (allowlist).
+func (s *bankTransferService) ProcessBankEmail(from, rawText string) (*domain.BankTransfer, error) {
+	if !utils.IsTrustedBankSender(from) {
+		return nil, ErrUntrustedSender
+	}
+	return s.ProcessEmailWebhook(rawText)
 }
 
 func (s *bankTransferService) GetPaginatedRecent(offset, limit int) ([]domain.BankTransfer, int, error) {
