@@ -155,7 +155,6 @@ func (s *settingService) UploadSettingImage(key string, file *multipart.FileHead
 		return "", err
 	}
 
-	ext := filepath.Ext(file.Filename)
 	// Sobrescribimos siempre con el mismo nombre para ahorrar espacio, o añadimos un hash.
 	// Para limpiar caché del navegador en el frontend, retornaremos una URL con un query string ?v=time
 	// Guardaremos el archivo con el nombre del key.
