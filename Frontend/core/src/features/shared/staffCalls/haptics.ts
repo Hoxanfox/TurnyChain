@@ -284,6 +284,124 @@ export function playAlarmSound(): void {
   });
 }
 
+/**
+ * playChristmasSound: motivo de "Jingle Bells" con timbre de campana
+ * (Mi Mi Mi | Mi Mi Mi | Mi Sol Do Re Mi) — alegre y reconocible (~2 s).
+ */
+export function playChristmasSound(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const E5 = 659.25;
+  const G5 = 783.99;
+  const C5 = 523.25;
+  const D5 = 587.33;
+
+  // [frecuencia, inicio, duración]
+  const melody: Array<[number, number, number]> = [
+    [E5, 0, 0.13], [E5, 0.13, 0.13], [E5, 0.26, 0.26],
+    [E5, 0.55, 0.13], [E5, 0.68, 0.13], [E5, 0.81, 0.26],
+    [E5, 1.1, 0.13], [G5, 1.23, 0.13], [C5, 1.36, 0.13], [D5, 1.49, 0.13], [E5, 1.62, 0.55],
+  ];
+
+  const master = ctx.createGain();
+  master.gain.value = 0.13;
+  master.connect(ctx.destination);
+
+  melody.forEach(([freq, start, duration]) => {
+    const t = now + start;
+
+    const osc = ctx.createOscillator();
+    const partial = ctx.createOscillator();
+    const partialGain = ctx.createGain();
+    const amp = ctx.createGain();
+
+    // Timbre de campana: triángulo + parcial alto con decaimiento rápido.
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    partial.type = 'sine';
+    partial.frequency.setValueAtTime(freq * 2, t);
+    partialGain.gain.value = 0.35;
+
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(0.85, t + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + duration + 0.12);
+
+    osc.connect(amp);
+    partial.connect(partialGain);
+    partialGain.connect(amp);
+    amp.connect(master);
+
+    osc.start(t);
+    osc.stop(t + duration + 0.15);
+    partial.start(t);
+    partial.stop(t + duration + 0.15);
+  });
+}
+
+/**
+ * playSleighBells: cascabeles de trineo (ruido filtrado con brillo) + dos
+ * campanitas agudas. Muy navideño y discreto (~1,5 s).
+ */
+export function playSleighBells(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+
+  // Ruido blanco corto = base de los cascabeles.
+  const bufferSize = Math.floor(ctx.sampleRate * 1.5);
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+
+  const bandpass = ctx.createBiquadFilter();
+  bandpass.type = 'bandpass';
+  bandpass.frequency.setValueAtTime(6500, now);
+  bandpass.Q.value = 1.2;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.0001, now);
+
+  // Tres sacudidas de cascabeles (envolventes cortas y brillantes).
+  const shakes = [0, 0.35, 0.75];
+  shakes.forEach((t) => {
+    noiseGain.gain.setValueAtTime(0.0001, now + t);
+    noiseGain.gain.exponentialRampToValueAtTime(0.06, now + t + 0.03);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.3);
+  });
+
+  noise.connect(bandpass);
+  bandpass.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  noise.start(now);
+  noise.stop(now + 1.5);
+
+  // Dos campanitas agudas encima.
+  const chimes: Array<[number, number]> = [[1318.5, 0.1], [1760, 0.5]];
+  chimes.forEach(([freq, t]) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + t);
+
+    amp.gain.setValueAtTime(0.0001, now + t);
+    amp.gain.exponentialRampToValueAtTime(0.09, now + t + 0.015);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.6);
+
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(now + t);
+    osc.stop(now + t + 0.65);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Selector de ringtone (configurable desde Admin > Configuración)
 // ---------------------------------------------------------------------------
@@ -302,6 +420,8 @@ export const RINGTONE_PRESETS: RingtonePreset[] = [
   { id: 'bell', label: 'Timbre de puerta', description: 'Campana con cola larga (unos 1,2 s)', play: playBellSound },
   { id: 'digital', label: 'Marimba', description: 'Arpegio digital moderno (unos 0,7 s)', play: playDigitalSound },
   { id: 'alarm', label: 'Llamada', description: 'Dos tonos alternos tipo teléfono (unos 1,4 s)', play: playAlarmSound },
+  { id: 'christmas', label: 'Navidad (Jingle Bells)', description: 'Motivo de Jingle Bells en campana (unos 2 s)', play: playChristmasSound },
+  { id: 'sleighbells', label: 'Campanitas de navidad', description: 'Cascabeles de trineo con campanitas (unos 1,5 s)', play: playSleighBells },
 ];
 
 const DEFAULT_RINGTONE = 'trumpet';
