@@ -36,6 +36,8 @@ interface UserOption {
   roles: string[];
   /** Usuario placeholder creado por la restauración blockchain (sin login). */
   isPlaceholder: boolean;
+  /** Tiene una sesión abierta ahora mismo (está conectado). */
+  hasActiveSession: boolean;
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -111,12 +113,14 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
           role: string;
           roles?: string[];
           is_placeholder?: boolean;
+          has_active_session?: boolean;
         }[]).map((u) => ({
           id: u.id,
           username: u.username,
           role: u.role,
           roles: u.roles ?? [u.role],
           isPlaceholder: !!u.is_placeholder,
+          hasActiveSession: !!u.has_active_session,
         }));
         setUsers(list);
       } catch {
@@ -172,22 +176,28 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
     setTestMsg('Prueba reproducida: deberías haber escuchado la trompeta y sentido vibración.');
   };
 
-  // Personas llamables: se excluye el propio usuario (no auto-llamarse), los
-  // usuarios admin y los placeholders creados por la restauración blockchain
-  // (no pueden iniciar sesión, así que nunca responderían un llamado).
+  // Personas llamables: solo usuarios reales (con login) y con sesión activa
+  // ahora mismo. Se excluye el propio usuario, los admin y los placeholders
+  // creados por la restauración blockchain (no pueden iniciar sesión).
   const counterpartOptions = users.filter((u) => {
-    if (u.id === currentUserId || u.isPlaceholder) return false;
+    if (u.id === currentUserId || u.isPlaceholder || !u.hasActiveSession) return false;
     return !u.roles.some((r) => r === 'admin');
   });
 
-  // Roles destino: todos los presentes menos admin (mesero, cajero, gerente...).
+  // Roles destino: los de las personas conectadas (menos admin). Si nadie está
+  // conectado, se ofrecen todos los roles llamables para poder dejar el
+  // llamado pendiente (se ve al iniciar sesión).
   const roleLabels: Record<string, string> = {
     mesero: 'A meseros',
     cajero: 'A caja',
     gerente: 'A gerentes',
   };
+  const callableUsers = users.filter(
+    (u) => !u.isPlaceholder && !u.roles.some((r) => r === 'admin'),
+  );
+  const roleSource = counterpartOptions.length > 0 ? counterpartOptions : callableUsers;
   const roleOptions: string[] = [];
-  for (const u of counterpartOptions) {
+  for (const u of roleSource) {
     for (const r of u.roles) {
       if (r && r !== 'admin' && !roleOptions.includes(r)) {
         roleOptions.push(r);
@@ -329,7 +339,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                   </label>
 
                   <label className="text-xs font-medium text-slate-500">
-                    Persona concreta
+                    Persona conectada
                     <select
                       value={targetUser}
                       onChange={(e) => setTargetUser(e.target.value)}
