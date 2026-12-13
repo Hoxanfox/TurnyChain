@@ -19,4 +19,6 @@ type User struct {
 	IsActive     bool      `json:"is_active" db:"is_active"`
 	// IsPlaceholder marca usuarios creados por la restauración blockchain.
 	IsPlaceholder bool `json:"is_placeholder,omitempty" db:"-"`
+	// HasActiveSession indica que el usuario tiene una sesión abierta ahora.
+	HasActiveSession bool `json:"has_active_session,omitempty" db:"-"`
 }

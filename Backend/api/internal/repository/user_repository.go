@@ -63,8 +63,20 @@ func (r *userRepository) GetUserByID(id uuid.UUID) (*domain.User, error) {
 // GetUsers ahora solo devuelve usuarios activos.
 func (r *userRepository) GetUsers() ([]domain.User, error) {
 	// El quinto campo detecta los placeholders creados por la restauración
-	// blockchain (sin login) para que la interfaz pueda omitirlos.
-	query := "SELECT id, username, role, is_active, (password_hash = $1) FROM users WHERE is_active = true"
+	// blockchain (sin login) y el sexto quién tiene una sesión activa ahora,
+	// para que la interfaz pueda mostrar solo a las personas conectadas.
+	query := `
+		SELECT u.id, u.username, u.role, u.is_active,
+			(u.password_hash = $1),
+			EXISTS (
+				SELECT 1 FROM user_sessions s
+				WHERE s.user_id = u.id
+					AND s.revoked_at IS NULL
+					AND s.expires_at > NOW()
+			)
+		FROM users u
+		WHERE u.is_active = true
+	`
 	rows, err := r.db.Query(query, domain.PlaceholderUserPasswordHash)
 	if err != nil {
 		return nil, err
@@ -75,7 +87,7 @@ func (r *userRepository) GetUsers() ([]domain.User, error) {
 	users := make([]domain.User, 0)
 	for rows.Next() {
 		var user domain.User
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.IsActive, &user.IsPlaceholder); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.IsActive, &user.IsPlaceholder, &user.HasActiveSession); err != nil {
 			return nil, err
 		}
 		user.Roles = splitRoles(user.Role)
