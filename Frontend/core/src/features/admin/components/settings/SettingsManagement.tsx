@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { settingsAPI } from '../../../settings/api/settingsAPI';
 import type { Setting } from '../../../settings/api/settingsAPI';
 import { FaLock, FaUpload, FaImage, FaQrcode } from 'react-icons/fa';
-import { RINGTONE_PRESETS, playRingtone, setRingtone as applyRingtone } from '../../../shared/staffCalls/haptics';
+import { RINGTONE_PRESETS, playRingtone, setRingtone as applyRingtone, setCustomRingtoneUrl } from '../../../shared/staffCalls/haptics';
 import { useSelector } from 'react-redux';
 import { type RootState } from '../../../../app/store';
 
@@ -24,6 +24,7 @@ const SettingsManagement: React.FC = () => {
   const [savingGmail, setSavingGmail] = useState(false);
   const [ringtone, setRingtone] = useState<string>('trumpet');
   const [savingRingtone, setSavingRingtone] = useState(false);
+  const [ringtoneAudioUrl, setRingtoneAudioUrl] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -65,6 +66,11 @@ const SettingsManagement: React.FC = () => {
       const ringValue = ring?.value || 'trumpet';
       setRingtone(ringValue);
       applyRingtone(ringValue);
+
+      // Audio personalizado (si se subió uno).
+      const ringAudio = settings.find((s: Setting) => s.key === 'staff_call_ringtone_audio');
+      setRingtoneAudioUrl(ringAudio?.value || '');
+      if (ringAudio?.value) setCustomRingtoneUrl(ringAudio.value);
     } catch (err) {
       console.error("Error loading settings:", err);
     }
@@ -121,6 +127,26 @@ const SettingsManagement: React.FC = () => {
       setError(err.response?.data?.error || 'Error al guardar el ringtone.');
     } finally {
       setSavingRingtone(false);
+    }
+  };
+
+  const handleUploadRingtoneAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setUploading(true);
+    setSuccessMsg(null);
+    setError(null);
+    try {
+      const response = await settingsAPI.uploadImage('staff_call_ringtone_audio', file, token);
+      setRingtoneAudioUrl(response.url);
+      setCustomRingtoneUrl(response.url);
+      setRingtone('custom');
+      setSuccessMsg('Audio personalizado cargado. Toca "Guardar Ringtone" para aplicarlo a todos.');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Error al subir el audio.');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -305,6 +331,26 @@ const SettingsManagement: React.FC = () => {
                 </option>
               ))}
             </select>
+
+            {ringtone === 'custom' && (
+              <div className="rounded-xl border-2 border-dashed border-gray-200 p-4">
+                <p className="text-sm text-gray-600 mb-2">
+                  {ringtoneAudioUrl
+                    ? 'Audio personalizado cargado. Puedes reemplazarlo con otro archivo.'
+                    : 'Sube un audio (mp3, wav, ogg, m4a... hasta 10 MB). Sonará completo; si el llamado se contesta, se corta al instante.'}
+                </p>
+                <input
+                  type="file"
+                  accept=".mp3,.wav,.ogg,.m4a,.aac,audio/*"
+                  onChange={handleUploadRingtoneAudio}
+                  disabled={uploading}
+                  className="block w-full text-sm text-gray-600 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-4 file:py-2 file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
+                />
+                {ringtoneAudioUrl && (
+                  <audio src={getFullUrl(ringtoneAudioUrl)} controls preload="none" className="mt-3 w-full" />
+                )}
+              </div>
+            )}
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 onClick={() => playRingtone(ringtone)}

@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import { FaBullhorn, FaCheck, FaTimes } from 'react-icons/fa';
 import type { RootState } from '../../../../app/store';
 import { useStaffCall } from '../hooks/useStaffCall';
-import { primeAudioOnFirstGesture, setRingtone } from '../haptics';
+import { primeAudioOnFirstGesture, setRingtone, setCustomRingtoneUrl, stopRingtone } from '../haptics';
 import { settingsAPI } from '../../../settings/api/settingsAPI';
 
 /**
@@ -28,17 +28,22 @@ const StaffCallAlert: React.FC = () => {
         const settings = await settingsAPI.getSettings();
         const ring = settings.find((s) => s.key === 'staff_call_ringtone');
         if (ring?.value) setRingtone(ring.value);
+        const audio = settings.find((s) => s.key === 'staff_call_ringtone_audio');
+        if (audio?.value) setCustomRingtoneUrl(audio.value);
       } catch {
         // Sin configuración se mantiene el tono por defecto.
       }
     };
     void loadRingtone();
 
-    // Si el admin cambia el tono, se aplica sin recargar.
+    // Si el admin cambia el tono (o el audio personalizado), se aplica sin recargar.
     const onSetting = (event: Event) => {
       const detail = (event as CustomEvent<{ key?: string; value?: string }>).detail;
       if (detail?.key === 'staff_call_ringtone' && detail?.value) {
         setRingtone(detail.value);
+      }
+      if (detail?.key === 'staff_call_ringtone_audio' && detail?.value) {
+        setCustomRingtoneUrl(detail.value);
       }
     };
     window.addEventListener('ws_setting_updated', onSetting as EventListener);
@@ -72,7 +77,10 @@ const StaffCallAlert: React.FC = () => {
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button
-              onClick={() => setIncoming(null)}
+              onClick={() => {
+                stopRingtone();
+                setIncoming(null);
+              }}
               className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
             >
               <FaTimes className="mr-1 inline" /> Cerrar

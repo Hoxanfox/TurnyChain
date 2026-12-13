@@ -46,6 +46,90 @@ function ensureAudioContext(): AudioContext | null {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Bus de salida y corte de reproducción
+//
+// Todos los tonos pasan por un "bus" (gain maestro) para poder silenciarlos
+// al instante cuando el llamado se contesta: si el usuario responde rápido,
+// no escucha el resto; si no contesta, el tono suena hasta el final.
+// ---------------------------------------------------------------------------
+
+let busGain: GainNode | null = null;
+let currentAudio: HTMLAudioElement | null = null;
+let customRingtoneUrl = '';
+
+function ringtoneBus(ctx: AudioContext): GainNode {
+  if (!busGain || busGain.context !== ctx) {
+    busGain = ctx.createGain();
+    busGain.gain.value = 1;
+    busGain.connect(ringtoneBus(ctx));
+  }
+  return busGain;
+}
+
+function resetBus(): void {
+  if (busGain && audioCtx) {
+    const t = audioCtx.currentTime;
+    busGain.gain.cancelScheduledValues(t);
+    busGain.gain.setValueAtTime(1, t);
+  }
+}
+
+function stopHtmlAudio(): void {
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+    } catch {
+      // Silencioso.
+    }
+    currentAudio = null;
+  }
+}
+
+/** stopRingtone corta el ringtone en curso (audio propio o sintetizado). */
+export function stopRingtone(): void {
+  stopHtmlAudio();
+  if (busGain && audioCtx) {
+    const t = audioCtx.currentTime;
+    busGain.gain.cancelScheduledValues(t);
+    busGain.gain.setValueAtTime(busGain.gain.value, t);
+    busGain.gain.linearRampToValueAtTime(0.0001, t + 0.03);
+  }
+}
+
+/** setCustomRingtoneUrl define el audio propio subido desde el admin. */
+export function setCustomRingtoneUrl(url: string): void {
+  customRingtoneUrl = url;
+}
+
+/** getCustomRingtoneUrl devuelve el audio propio configurado ('' si no hay). */
+export function getCustomRingtoneUrl(): string {
+  return customRingtoneUrl;
+}
+
+/**
+ * playCustomRingtone reproduce un audio propio (mp3/wav/ogg...) tal cual, con
+ * la duración que tenga el archivo.
+ */
+export function playCustomRingtone(url: string): void {
+  stopRingtone();
+  resetBus();
+  try {
+    const audio = new Audio(url);
+    audio.volume = 0.9;
+    audio.onended = () => {
+      if (currentAudio === audio) currentAudio = null;
+    };
+    currentAudio = audio;
+    void audio.play().catch(() => {
+      // Sin permiso de audio o archivo faltante: se ignora.
+    });
+  } catch {
+    // Silencioso.
+  }
+}
+
 let unlockInstalled = false;
 
 /**
@@ -68,7 +152,7 @@ export function primeAudioOnFirstGesture(): void {
         const gain = ctx.createGain();
         gain.gain.value = 0.0001;
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(ringtoneBus(ctx));
         osc.start();
         osc.stop(ctx.currentTime + 0.05);
       } catch {
@@ -106,7 +190,7 @@ export function playTrumpet(): void {
 
   const master = ctx.createGain();
   master.gain.value = 0.12; // volumen general suave
-  master.connect(ctx.destination);
+  master.connect(ringtoneBus(ctx));
 
   fanfare.forEach(({ freq, start, duration }) => {
     const t = now + start;
@@ -183,7 +267,7 @@ export function playChimeSound(): void {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(ringtoneBus(ctx));
     osc.start(start);
     osc.stop(start + 0.35);
   });
@@ -215,7 +299,7 @@ export function playBellSound(): void {
     amp.gain.exponentialRampToValueAtTime(0.0001, now + decay);
 
     osc.connect(amp);
-    amp.connect(ctx.destination);
+    amp.connect(ringtoneBus(ctx));
     osc.start(now);
     osc.stop(now + decay + 0.05);
   });
@@ -241,7 +325,7 @@ export function playDigitalSound(): void {
     amp.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
 
     osc.connect(amp);
-    amp.connect(ctx.destination);
+    amp.connect(ringtoneBus(ctx));
     osc.start(start);
     osc.stop(start + 0.33);
   });
@@ -278,7 +362,7 @@ export function playAlarmSound(): void {
 
     osc.connect(filter);
     filter.connect(amp);
-    amp.connect(ctx.destination);
+    amp.connect(ringtoneBus(ctx));
     osc.start(t);
     osc.stop(t + duration + 0.05);
   });
@@ -307,7 +391,7 @@ export function playChristmasSound(): void {
 
   const master = ctx.createGain();
   master.gain.value = 0.13;
-  master.connect(ctx.destination);
+  master.connect(ringtoneBus(ctx));
 
   melody.forEach(([freq, start, duration]) => {
     const t = now + start;
@@ -379,7 +463,7 @@ export function playSleighBells(): void {
 
   noise.connect(bandpass);
   bandpass.connect(noiseGain);
-  noiseGain.connect(ctx.destination);
+  noiseGain.connect(ringtoneBus(ctx));
   noise.start(now);
   noise.stop(now + 1.5);
 
@@ -396,7 +480,7 @@ export function playSleighBells(): void {
     amp.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.6);
 
     osc.connect(amp);
-    amp.connect(ctx.destination);
+    amp.connect(ringtoneBus(ctx));
     osc.start(now + t);
     osc.stop(now + t + 0.65);
   });
@@ -422,6 +506,19 @@ export const RINGTONE_PRESETS: RingtonePreset[] = [
   { id: 'alarm', label: 'Llamada', description: 'Dos tonos alternos tipo teléfono (unos 1,4 s)', play: playAlarmSound },
   { id: 'christmas', label: 'Navidad (Jingle Bells)', description: 'Motivo de Jingle Bells en campana (unos 2 s)', play: playChristmasSound },
   { id: 'sleighbells', label: 'Campanitas de navidad', description: 'Cascabeles de trineo con campanitas (unos 1,5 s)', play: playSleighBells },
+  {
+    id: 'custom',
+    label: 'Audio personalizado',
+    description: 'El audio que subas desde aquí, con su duración completa',
+    play: () => {
+      if (customRingtoneUrl) {
+        playCustomRingtone(customRingtoneUrl);
+      } else {
+        // Sin audio subido aún: suena el tono por defecto.
+        playTrumpet();
+      }
+    },
+  },
 ];
 
 const DEFAULT_RINGTONE = 'trumpet';
@@ -439,8 +536,13 @@ export function getRingtone(): string {
   return currentRingtone;
 }
 
-/** playRingtone reproduce el tono configurado (o el indicado por id). */
+/**
+ * playRingtone reproduce el tono configurado (o el indicado por id). Si había
+ * otro sonido en curso, se corta antes de empezar.
+ */
 export function playRingtone(id?: string): void {
+  stopHtmlAudio();
+  resetBus();
   const preset = RINGTONE_PRESETS.find((p) => p.id === (id ?? currentRingtone)) ?? RINGTONE_PRESETS[0];
   preset.play();
 }
@@ -448,7 +550,11 @@ export function playRingtone(id?: string): void {
 /** playChime se mantiene como alias por compatibilidad. */
 export const playChime = playTrumpet;
 
-/** notifyCall ejecuta vibración + el ringtone configurado para un llamado entrante. */
+/**
+ * notifyCall ejecuta vibración + el ringtone configurado para un llamado
+ * entrante. La reproducción sigue hasta el final salvo que se llame a
+ * stopRingtone() (p. ej. cuando el destinatario contesta con "Voy").
+ */
 export function notifyCall(kind = 'call'): void {
   vibrateForCall(kind);
   playRingtone();
