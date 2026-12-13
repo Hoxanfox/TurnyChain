@@ -2,10 +2,15 @@ package repository
 
 import (
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 )
+
+// ErrDuplicateTransfer indica que ya existe una transferencia con ese mismo
+// texto de correo (evita dobles cobros si el mismo correo se procesa 2 veces).
+var ErrDuplicateTransfer = errors.New("transferencia duplicada: ya registrada")
 
 type BankTransferRepository interface {
 	Create(transfer *domain.BankTransfer) error
@@ -34,15 +39,28 @@ func NewBankTransferRepository(db *sql.DB) BankTransferRepository {
 		)
 	`)
 	_, _ = db.Exec(`ALTER TABLE bank_transfers ALTER COLUMN timestamp TYPE TIMESTAMPTZ;`)
+	// Índice para la deduplicación por hash del correo original.
+	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_bank_transfers_raw_text_md5 ON bank_transfers (md5(raw_text))`)
 	return &bankTransferRepository{db: db}
 }
 
 func (r *bankTransferRepository) Create(t *domain.BankTransfer) error {
+	// Deduplicación: si ya existe una transferencia con el mismo correo
+	// original, no se inserta de nuevo (evita dobles cobros).
+	var exists bool
+	err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM bank_transfers WHERE md5(raw_text) = md5($1))`, t.RawText).Scan(&exists)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrDuplicateTransfer
+	}
+
 	query := `
 		INSERT INTO bank_transfers (id, sender, amount, bank_name, timestamp, is_used, raw_text)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
-	_, err := r.db.Exec(query, t.ID, t.Sender, t.Amount, t.BankName, t.Timestamp, t.IsUsed, t.RawText)
+	_, err = r.db.Exec(query, t.ID, t.Sender, t.Amount, t.BankName, t.Timestamp, t.IsUsed, t.RawText)
 	return err
 }
 

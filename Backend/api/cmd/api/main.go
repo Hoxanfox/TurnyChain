@@ -126,6 +126,10 @@ func main() {
 	if err := settingService.UpgradePlaintextSecrets(); err != nil {
 		log.Printf("[settings] No se pudieron cifrar los secretos existentes: %v", err)
 	}
+	// Estado de seguridad al arrancar (Fase 3/4): avisos de configuración.
+	if os.Getenv("BREB_WEBHOOK_SECRET") == "" {
+		log.Println("[security] BREB_WEBHOOK_SECRET sin configurar: /api/webhooks/breb acepta peticiones sin secreto (revisar env.prueba)")
+	}
 	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo, settingService)
 	orderService := service.NewOrderService(orderRepo, tableRepo, menuRepo, ingredientRepo, accompanimentRepo, wsHub, blockchainService, kitchenTicketService, cashRegisterRepo, stockRepo)
 	invoiceService := service.NewInvoiceService(orderRepo)

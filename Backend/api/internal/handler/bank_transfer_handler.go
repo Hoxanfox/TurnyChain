@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"crypto/subtle"
 	"errors"
 	"log"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/service"
@@ -22,6 +25,18 @@ func NewBankTransferHandler(s service.BankTransferService, hub *websocket.Hub) *
 
 // Webhook for receiving raw email text
 func (h *BankTransferHandler) HandleWebhook(c *fiber.Ctx) error {
+	// Fase 3 de seguridad: si hay secreto configurado (BREB_WEBHOOK_SECRET),
+	// el llamante debe enviarlo en la cabecera X-Webhook-Secret. Así no se
+	// pueden inyectar transferencias falsas desde fuera.
+	expected := strings.TrimSpace(os.Getenv("BREB_WEBHOOK_SECRET"))
+	if expected != "" {
+		got := c.Get("X-Webhook-Secret")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
+			log.Println("[BREB] webhook rechazado: secreto ausente o incorrecto")
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid webhook secret"})
+		}
+	}
+
 	payload := struct {
 		RawText string `json:"raw_text"`
 	}{}
@@ -31,6 +46,10 @@ func (h *BankTransferHandler) HandleWebhook(c *fiber.Ctx) error {
 	}
 
 	transfer, err := h.service.ProcessEmailWebhook(payload.RawText)
+	if errors.Is(err, service.ErrDuplicateTransfer) {
+		// Ya estaba registrada (duplicado): no se notifica de nuevo.
+		return c.Status(fiber.StatusOK).JSON(fiber.Map{"message": "Transfer already registered"})
+	}
 	if err != nil {
 		log.Printf("Error processing bank transfer webhook: %v", err)
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -49,6 +68,11 @@ func (h *BankTransferHandler) ProcessEmail(from string, subject string, body str
 	if errors.Is(err, service.ErrUntrustedSender) {
 		// No es una alerta bancaria (correo personal u otro): se ignora a propósito.
 		log.Printf("[BREB] Correo ignorado por remitente %q (asunto: %s)\n", from, subject)
+		return nil
+	}
+	if errors.Is(err, service.ErrDuplicateTransfer) {
+		// El mismo correo ya se procesó antes: no se vuelve a notificar.
+		log.Printf("[BREB] Correo duplicado ignorado (asunto: %s)\n", subject)
 		return nil
 	}
 	if err != nil {
