@@ -46,6 +46,45 @@ function ensureAudioContext(): AudioContext | null {
   }
 }
 
+let unlockInstalled = false;
+
+/**
+ * primeAudioOnFirstGesture desbloquea el AudioContext en el primer gesto del
+ * usuario (política de autoplay de los navegadores). Sin esto, el primer
+ * llamado puede no sonar aunque el teléfono esté en volumen: el navegador
+ * bloquea el audio si todavía no hubo ningún clic/toque en la página.
+ */
+export function primeAudioOnFirstGesture(): void {
+  if (unlockInstalled || typeof window === 'undefined') return;
+  unlockInstalled = true;
+
+  const unlock = () => {
+    const ctx = ensureAudioContext();
+    if (ctx) {
+      // Blip casi inaudible: algunos navegadores exigen reproducir algo
+      // dentro del gesto para dar por desbloqueado el audio.
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.05);
+      } catch {
+        // Silencioso: lo importante es que el contexto quede activo.
+      }
+    }
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('touchstart', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+
+  window.addEventListener('pointerdown', unlock);
+  window.addEventListener('touchstart', unlock);
+  window.addEventListener('keydown', unlock);
+}
+
 /**
  * playTrumpet reproduce una fanfarria corta de trompeta (suave) para avisar
  * de un llamado. El timbre se sintetiza con un diente de sierra + filtro
