@@ -3,6 +3,7 @@ import { settingsAPI } from '../../../settings/api/settingsAPI';
 import type { Setting } from '../../../settings/api/settingsAPI';
 import { PrintCashierTicketToggle } from '../../../settings/components/PrintCashierTicketToggle';
 import { FaLock, FaUpload, FaImage, FaQrcode } from 'react-icons/fa';
+import { RINGTONE_PRESETS, playRingtone, setRingtone as applyRingtone } from '../../../shared/staffCalls/haptics';
 import { useSelector } from 'react-redux';
 import { type RootState } from '../../../../app/store';
 
@@ -22,6 +23,8 @@ const SettingsManagement: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [savingGmail, setSavingGmail] = useState(false);
+  const [ringtone, setRingtone] = useState<string>('trumpet');
+  const [savingRingtone, setSavingRingtone] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const handleUnlock = async (e: React.FormEvent) => {
@@ -57,6 +60,12 @@ const SettingsManagement: React.FC = () => {
       // backend): solo se sabe si está configurada.
       setGmailPassConfigured((gPass?.value ?? '') !== '');
       setGmailAppPassword('');
+
+      // Ringtone de los llamados al personal.
+      const ring = settings.find((s: Setting) => s.key === 'staff_call_ringtone');
+      const ringValue = ring?.value || 'trumpet';
+      setRingtone(ringValue);
+      applyRingtone(ringValue);
     } catch (err) {
       console.error("Error loading settings:", err);
     }
@@ -97,6 +106,22 @@ const SettingsManagement: React.FC = () => {
       setError(err.response?.data?.error || 'Error al guardar las credenciales.');
     } finally {
       setSavingGmail(false);
+    }
+  };
+
+  const handleSaveRingtone = async () => {
+    if (!token) return;
+    setSavingRingtone(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      await settingsAPI.updateSetting('staff_call_ringtone', ringtone, token);
+      applyRingtone(ringtone);
+      setSuccessMsg('Ringtone de llamados actualizado. Se aplica de inmediato en las sesiones conectadas.');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Error al guardar el ringtone.');
+    } finally {
+      setSavingRingtone(false);
     }
   };
 
@@ -261,6 +286,48 @@ const SettingsManagement: React.FC = () => {
             >
               {savingGmail ? 'Guardando...' : 'Guardar Credenciales de Correo'}
             </button>
+          </div>
+        </div>
+        {/* STAFF CALL RINGTONE CARD */}
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center">
+              <span className="text-xl">🔔</span>
+            </div>
+            <h3 className="text-lg font-bold text-gray-800">Sonido de Llamados</h3>
+          </div>
+          <p className="text-sm text-gray-500 mb-4">
+            Ringtone que suena en meseros y cajeros cuando alguien del personal llama.
+          </p>
+          <div className="flex flex-col gap-4">
+            <select
+              value={ringtone}
+              onChange={(e) => setRingtone(e.target.value)}
+              className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-indigo-500 focus:ring-0 transition-colors"
+            >
+              {RINGTONE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label} — {p.description}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                onClick={() => playRingtone(ringtone)}
+                className="flex-1 py-3 rounded-xl font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition-all"
+              >
+                Probar sonido
+              </button>
+              <button
+                onClick={handleSaveRingtone}
+                disabled={savingRingtone}
+                className={`flex-1 py-3 rounded-xl font-bold text-white transition-all ${
+                  savingRingtone ? 'bg-gray-400 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-700 shadow-md hover:shadow-lg'
+                }`}
+              >
+                {savingRingtone ? 'Guardando...' : 'Guardar Ringtone'}
+              </button>
+            </div>
           </div>
         </div>
         {/* LOGO CARD */}

@@ -3,7 +3,8 @@ import { useSelector } from 'react-redux';
 import { FaBullhorn, FaCheck, FaTimes } from 'react-icons/fa';
 import type { RootState } from '../../../../app/store';
 import { useStaffCall } from '../hooks/useStaffCall';
-import { primeAudioOnFirstGesture } from '../haptics';
+import { primeAudioOnFirstGesture, setRingtone } from '../haptics';
+import { settingsAPI } from '../../../settings/api/settingsAPI';
 
 /**
  * StaffCallAlert escucha los llamados del personal SIEMPRE (aunque ningún
@@ -17,9 +18,31 @@ const StaffCallAlert: React.FC = () => {
   const token = useSelector((state: RootState) => state.auth.token);
   const { incoming, setIncoming, acknowledge } = useStaffCall(token);
 
-  // Desbloquea el audio en el primer gesto del usuario (política de autoplay).
+  // Desbloquea el audio en el primer gesto del usuario (política de autoplay)
+  // y aplica el ringtone configurado desde el admin.
   useEffect(() => {
     primeAudioOnFirstGesture();
+
+    const loadRingtone = async () => {
+      try {
+        const settings = await settingsAPI.getSettings();
+        const ring = settings.find((s) => s.key === 'staff_call_ringtone');
+        if (ring?.value) setRingtone(ring.value);
+      } catch {
+        // Sin configuración se mantiene el tono por defecto.
+      }
+    };
+    void loadRingtone();
+
+    // Si el admin cambia el tono, se aplica sin recargar.
+    const onSetting = (event: Event) => {
+      const detail = (event as CustomEvent<{ key?: string; value?: string }>).detail;
+      if (detail?.key === 'staff_call_ringtone' && detail?.value) {
+        setRingtone(detail.value);
+      }
+    };
+    window.addEventListener('ws_setting_updated', onSetting as EventListener);
+    return () => window.removeEventListener('ws_setting_updated', onSetting as EventListener);
   }, []);
 
   if (!incoming) return null;

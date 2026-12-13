@@ -163,11 +163,173 @@ export function playTrumpet(): void {
   });
 }
 
+/** playChimeSound: dos notas cálidas tipo "ding" discreto (~0,5 s). */
+export function playChimeSound(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const notes = [659.25, 880]; // E5, A5
+  const now = ctx.currentTime;
+
+  notes.forEach((freq, index) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now + index * 0.14);
+
+    const start = now + index * 0.14;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.35);
+  });
+}
+
+/** playBellSound: timbre tipo puerta con cola larga (~1,2 s). */
+export function playBellSound(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const base = 659.25; // E5
+
+  // Dos parciales con decaimiento distinto = timbre de campana.
+  const partials = [
+    { ratio: 1, gain: 0.16, decay: 1.1 },
+    { ratio: 2.76, gain: 0.06, decay: 0.7 },
+    { ratio: 5.4, gain: 0.02, decay: 0.35 },
+  ];
+
+  partials.forEach(({ ratio, gain: peak, decay }) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(base * ratio, now);
+
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + decay + 0.05);
+  });
+}
+
+/** playDigitalSound: arpegio tipo marimba moderna (~0,7 s). */
+export function playDigitalSound(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const notes = [523.25, 659.25, 783.99, 1046.5]; // Do5, Mi5, Sol5, Do6
+  const now = ctx.currentTime;
+
+  notes.forEach((freq, index) => {
+    const start = now + index * 0.09;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, start);
+
+    amp.gain.setValueAtTime(0.0001, start);
+    amp.gain.exponentialRampToValueAtTime(0.16, start + 0.012);
+    amp.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+
+    osc.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.33);
+  });
+}
+
+/** playAlarmSound: dos tonos alternos tipo llamada de teléfono (~1,4 s). */
+export function playAlarmSound(): void {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const tones = [
+    { freq: 440, start: 0, duration: 0.32 },
+    { freq: 587.33, start: 0.36, duration: 0.32 },
+    { freq: 440, start: 0.72, duration: 0.32 },
+    { freq: 587.33, start: 1.08, duration: 0.32 },
+  ];
+
+  tones.forEach(({ freq, start, duration }) => {
+    const t = now + start;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, t);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1600, t);
+
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.exponentialRampToValueAtTime(0.11, t + 0.02);
+    amp.gain.setValueAtTime(0.11, t + duration - 0.05);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+
+    osc.connect(filter);
+    filter.connect(amp);
+    amp.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + duration + 0.05);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Selector de ringtone (configurable desde Admin > Configuración)
+// ---------------------------------------------------------------------------
+
+export interface RingtonePreset {
+  id: string;
+  label: string;
+  /** Incluye la duración aproximada del tono. */
+  description: string;
+  play: () => void;
+}
+
+export const RINGTONE_PRESETS: RingtonePreset[] = [
+  { id: 'trumpet', label: 'Trompeta', description: 'Fanfarria de trompeta (unos 1,1 s)', play: playTrumpet },
+  { id: 'chime', label: 'Campana suave', description: 'Dos notas cálidas y discretas (unos 0,5 s)', play: playChimeSound },
+  { id: 'bell', label: 'Timbre de puerta', description: 'Campana con cola larga (unos 1,2 s)', play: playBellSound },
+  { id: 'digital', label: 'Marimba', description: 'Arpegio digital moderno (unos 0,7 s)', play: playDigitalSound },
+  { id: 'alarm', label: 'Llamada', description: 'Dos tonos alternos tipo teléfono (unos 1,4 s)', play: playAlarmSound },
+];
+
+const DEFAULT_RINGTONE = 'trumpet';
+let currentRingtone = DEFAULT_RINGTONE;
+
+/** setRingtone guarda el tono elegido (id de RINGTONE_PRESETS). */
+export function setRingtone(id: string): void {
+  if (RINGTONE_PRESETS.some((p) => p.id === id)) {
+    currentRingtone = id;
+  }
+}
+
+/** getRingtone devuelve el tono configurado. */
+export function getRingtone(): string {
+  return currentRingtone;
+}
+
+/** playRingtone reproduce el tono configurado (o el indicado por id). */
+export function playRingtone(id?: string): void {
+  const preset = RINGTONE_PRESETS.find((p) => p.id === (id ?? currentRingtone)) ?? RINGTONE_PRESETS[0];
+  preset.play();
+}
+
 /** playChime se mantiene como alias por compatibilidad. */
 export const playChime = playTrumpet;
 
-/** notifyCall ejecuta vibración + trompeta para un llamado entrante. */
+/** notifyCall ejecuta vibración + el ringtone configurado para un llamado entrante. */
 export function notifyCall(kind = 'call'): void {
   vibrateForCall(kind);
-  playTrumpet();
+  playRingtone();
 }
