@@ -42,6 +42,9 @@ func ParseNequiEmail(rawText string) (*domain.BankTransfer, error) {
 	cleanText = strings.ReplaceAll(cleanText, "&quot;", "\"")
 	cleanText = strings.ReplaceAll(cleanText, "&amp;", "&")
 
+	// Espacios duros (NBSP) y grupos de dígitos separados por espacio
+	cleanText = normalizeSpaceLike(cleanText)
+
 	// Collapse multiple spaces
 	spaceRe := regexp.MustCompile(`\s+`)
 	cleanText = spaceRe.ReplaceAllString(cleanText, " ")
