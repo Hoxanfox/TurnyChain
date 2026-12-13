@@ -165,8 +165,16 @@ func (s *imapService) pollEmails(username, password string) error {
 			subject = msg.Envelope.Subject
 		}
 
+		// Remitente (From): permite al procesador filtrar solo alertas
+		// bancarias (ej. alertasynotificaciones@ayn.notificacionesbancolombia.com).
+		from := ""
+		if msg.Envelope != nil && len(msg.Envelope.From) > 0 {
+			addr := msg.Envelope.From[0]
+			from = addr.MailboxName + "@" + addr.HostName
+		}
+
 		// Delegamos al procesador (SOLID DIP, SRP)
-		err = s.processor.ProcessEmail(subject, bodyText)
+		err = s.processor.ProcessEmail(from, subject, bodyText)
 		if err != nil {
 			log.Printf("[IMAP] Processor failed to process email: %v\n", err)
 		} else {

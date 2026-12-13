@@ -55,14 +55,15 @@ func ParseNequiEmail(rawText string) (*domain.BankTransfer, error) {
 	fmt.Printf("[EmailParser] Texto original (parcial): %s...\n", rawText[:previewLen])
 	fmt.Printf("[EmailParser] Texto limpio (tras HTML): %s\n", cleanText)
 
-	// 1. Amount
+	// 1. Amount (heurística es-CO compartida: punto = miles solo en grupos de
+	// 3 dígitos, coma = decimal; "$10.00" son 10 pesos y "$10.000" son 10000).
 	amountMatches := amountRegex.FindStringSubmatch(cleanText)
 	if len(amountMatches) > 1 {
-		amtStr := strings.ReplaceAll(amountMatches[1], ".", "")
-		amtStr = strings.ReplaceAll(amtStr, ",", "")
-		if amt, err := strconv.ParseFloat(amtStr, 64); err == nil {
-			transfer.Amount = amt
+		amt, err := parseAmountEsCO(amountMatches[1])
+		if err != nil {
+			return nil, fmt.Errorf("monto inválido en el correo: %w", err)
 		}
+		transfer.Amount = amt
 	} else {
 		return nil, fmt.Errorf("no se pudo extraer el monto del correo")
 	}
