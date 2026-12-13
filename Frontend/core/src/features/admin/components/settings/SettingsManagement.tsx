@@ -17,6 +17,7 @@ const SettingsManagement: React.FC = () => {
   const [appName, setAppName] = useState<string>('TurnyChain');
   const [gmailUser, setGmailUser] = useState<string>('');
   const [gmailAppPassword, setGmailAppPassword] = useState<string>('');
+  const [gmailPassConfigured, setGmailPassConfigured] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [savingGmail, setSavingGmail] = useState(false);
@@ -51,7 +52,10 @@ const SettingsManagement: React.FC = () => {
       if (logo) setLogoPath(logo.value);
       if (name) setAppName(name.value);
       if (gUser) setGmailUser(gUser.value);
-      if (gPass) setGmailAppPassword(gPass.value);
+      // La contraseña nunca se devuelve en claro (viene enmascarada del
+      // backend): solo se sabe si está configurada.
+      setGmailPassConfigured((gPass?.value ?? '') !== '');
+      setGmailAppPassword('');
     } catch (err) {
       console.error("Error loading settings:", err);
     }
@@ -80,7 +84,13 @@ const SettingsManagement: React.FC = () => {
     setSuccessMsg(null);
     try {
       await settingsAPI.updateSetting('gmail_user', gmailUser.trim(), token);
-      await settingsAPI.updateSetting('gmail_app_password', gmailAppPassword.trim(), token);
+      // La contraseña solo se envía si se escribió una nueva: si el campo está
+      // vacío se mantiene la guardada.
+      if (gmailAppPassword.trim()) {
+        await settingsAPI.updateSetting('gmail_app_password', gmailAppPassword.trim(), token);
+        setGmailPassConfigured(true);
+        setGmailAppPassword('');
+      }
       setSuccessMsg('Credenciales de correo actualizadas correctamente. El servicio IMAP se reconectará automáticamente.');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Error al guardar las credenciales.');
@@ -232,7 +242,7 @@ const SettingsManagement: React.FC = () => {
                 type="password"
                 value={gmailAppPassword}
                 onChange={(e) => setGmailAppPassword(e.target.value)}
-                placeholder="Contraseña de Aplicación (16 letras)"
+                placeholder={gmailPassConfigured ? 'Contraseña configurada — deja vacío para mantenerla' : 'Contraseña de Aplicación (16 letras)'}
                 className="flex-1 px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-indigo-500 focus:ring-0 transition-colors"
               />
             </div>

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -61,16 +62,29 @@ func (s *imapService) runLoop() {
 			default:
 			}
 
-			userSetting, _ := s.settingService.GetSetting("gmail_user")
-			passSetting, _ := s.settingService.GetSetting("gmail_app_password")
+			// Modelo híbrido: primero variables de entorno (.env), luego la BD.
+			// Así la App Password puede vivir solo en .env y los backups quedan limpios.
+			username := strings.TrimSpace(os.Getenv("GMAIL_USER"))
+			password := strings.TrimSpace(os.Getenv("GMAIL_APP_PASSWORD"))
 
-			if userSetting == nil || passSetting == nil || userSetting.Value == "" || passSetting.Value == "" {
-				// Try again in 60 seconds
-				time.Sleep(60 * time.Second)
-				return
+			if username == "" || password == "" {
+				userSetting, _ := s.settingService.GetSetting("gmail_user")
+				passSetting, _ := s.settingService.GetSetting("gmail_app_password")
+
+				if userSetting == nil || passSetting == nil || userSetting.Value == "" || passSetting.Value == "" {
+					// Try again in 60 seconds
+					time.Sleep(60 * time.Second)
+					return
+				}
+				if username == "" {
+					username = strings.TrimSpace(userSetting.Value)
+				}
+				if password == "" {
+					password = strings.TrimSpace(passSetting.Value)
+				}
 			}
 
-			err := s.pollEmails(userSetting.Value, passSetting.Value)
+			err := s.pollEmails(username, password)
 			if err != nil {
 				log.Printf("[IMAP] Error: %v. Retrying in 30 seconds...\n", err)
 				time.Sleep(30 * time.Second)

@@ -134,6 +134,11 @@ func main() {
 	backupService := service.NewBackupService(db, blockchainService)
 	cashRegisterService := service.NewCashRegisterService(cashRegisterRepo)
 	settingService := service.NewSettingService(settingRepo, wsHub)
+	// Migración de arranque: si hay master key (SETTINGS_ENCRYPTION_KEY), los
+	// secretos guardados en texto plano pasan a formato cifrado.
+	if err := settingService.UpgradePlaintextSecrets(); err != nil {
+		log.Printf("[settings] No se pudieron cifrar los secretos existentes: %v", err)
+	}
 	bankTransferService := service.NewBankTransferService(bankTransferRepo)
 	employeeService := service.NewEmployeeService(employeeRepo)
 	attendanceService := service.NewAttendanceService(attendanceRepo, employeeRepo)

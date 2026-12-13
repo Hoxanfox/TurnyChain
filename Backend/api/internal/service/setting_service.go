@@ -3,12 +3,15 @@ package service
 import (
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/repository"
+	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/utils"
 	wshub "github.com/Hoxanfox/TurnyChain/Backend/api/internal/websocket"
 )
 
@@ -17,6 +20,9 @@ type SettingService interface {
 	GetAllSettings() ([]domain.Setting, error)
 	UpsertSetting(key string, value string) error
 	UploadSettingImage(key string, file *multipart.FileHeader) (string, error)
+	// UpgradePlaintextSecrets cifra en sitio los secretos guardados en texto
+	// plano por versiones anteriores (migración de arranque).
+	UpgradePlaintextSecrets() error
 }
 
 type settingService struct {
@@ -29,22 +35,89 @@ func NewSettingService(repo repository.SettingRepository, hub *wshub.Hub) Settin
 }
 
 func (s *settingService) GetSetting(key string) (*domain.Setting, error) {
-	return s.repo.GetSetting(key)
+	setting, err := s.repo.GetSetting(key)
+	if err != nil || setting == nil {
+		return setting, err
+	}
+	// Los secretos se guardan cifrados: aquí se descifran para uso interno.
+	if utils.IsSecretSettingKey(key) {
+		if plain, dErr := utils.DecryptSecret(setting.Value); dErr == nil {
+			setting.Value = plain
+		}
+	}
+	return setting, nil
 }
 
 func (s *settingService) GetAllSettings() ([]domain.Setting, error) {
-	return s.repo.GetAllSettings()
+	settings, err := s.repo.GetAllSettings()
+	if err != nil {
+		return nil, err
+	}
+	for i := range settings {
+		if utils.IsSecretSettingKey(settings[i].Key) {
+			if plain, dErr := utils.DecryptSecret(settings[i].Value); dErr == nil {
+				settings[i].Value = plain
+			}
+		}
+	}
+	return settings, nil
 }
 
 func (s *settingService) UpsertSetting(key string, value string) error {
-	err := s.repo.UpsertSetting(key, value)
+	// Las claves secretas se guardan cifradas en la BD (AES-256-GCM).
+	storedValue := value
+	if utils.IsSecretSettingKey(key) && strings.TrimSpace(value) != "" && utils.SecretsEncryptionEnabled() {
+		encrypted, err := utils.EncryptSecret(value)
+		if err != nil {
+			return fmt.Errorf("no se pudo cifrar el secreto: %w", err)
+		}
+		storedValue = encrypted
+	}
+
+	err := s.repo.UpsertSetting(key, storedValue)
 	if err == nil && s.hub != nil {
+		// Nunca se emite el valor real de un secreto por WebSocket.
+		broadcastValue := value
+		if utils.IsSecretSettingKey(key) {
+			broadcastValue = utils.MaskSecretValue(value)
+		}
 		s.hub.BroadcastMessage("setting_updated", map[string]interface{}{
 			"key":   key,
-			"value": value,
+			"value": broadcastValue,
 		})
 	}
 	return err
+}
+
+// UpgradePlaintextSecrets migra secretos en texto plano a formato cifrado.
+// Solo actúa si hay master key configurada; si no, avisa en el log.
+func (s *settingService) UpgradePlaintextSecrets() error {
+	if !utils.SecretsEncryptionEnabled() {
+		log.Println("[settings] SETTINGS_ENCRYPTION_KEY sin configurar: los secretos quedan en texto plano en la BD")
+		return nil
+	}
+
+	all, err := s.repo.GetAllSettings()
+	if err != nil {
+		return err
+	}
+	for _, setting := range all {
+		if !utils.IsSecretSettingKey(setting.Key) || strings.TrimSpace(setting.Value) == "" {
+			continue
+		}
+		if utils.IsEncryptedSecret(setting.Value) {
+			continue
+		}
+		encrypted, err := utils.EncryptSecret(setting.Value)
+		if err != nil {
+			return err
+		}
+		if err := s.repo.UpsertSetting(setting.Key, encrypted); err != nil {
+			return err
+		}
+		log.Printf("[settings] Secreto %q cifrado en reposo\n", setting.Key)
+	}
+	return nil
 }
 
 func (s *settingService) UploadSettingImage(key string, file *multipart.FileHeader) (string, error) {
