@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSelector } from 'react-redux';
 import axios from 'axios';
@@ -35,10 +35,35 @@ interface UserOption {
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+/*
+ * Lenguaje visual "neutro minimalista": superficies blancas, bordes y textos
+ * en grises suaves (slate) y UN solo acento de color (índigo-600) en íconos,
+ * foco y acciones principales. Sin degradados.
+ */
+
+// Clases de los disparadores (estáticas para no reasignarlas en cada render).
+const TRIGGER_CLASSES: Record<NonNullable<StaffCallWidgetProps['variant']>, string> = {
+  button:
+    'relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 bg-white/15 px-3 font-semibold text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+  menu:
+    'w-full text-left px-4 py-3 hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-3 transition-colors border-t border-slate-100',
+  sidebar:
+    'w-full flex items-center justify-between px-3 py-3 rounded-xl transition-all duration-200 font-semibold text-slate-700 hover:bg-slate-100',
+};
+
+const INPUT_CLASSES =
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20';
+
+const SECONDARY_BUTTON_CLASSES =
+  'rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50';
+
+const PRIMARY_BUTTON_CLASSES =
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-[0.98] disabled:opacity-60';
+
 /**
  * StaffCallWidget es el botón de "llamar" entre personal: abre un panel para
  * enviar un llamado rápido y ver los pendientes, y muestra una alerta con
- * vibración y sonido cuando llega uno nuevo.
+ * vibración y trompeta cuando llega uno nuevo.
  */
 const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'button', onOpen }) => {
   const token = useSelector((state: RootState) => state.auth.token);
@@ -63,6 +88,11 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
   const [sending, setSending] = useState(false);
   const [sentOk, setSentOk] = useState<string | null>(null);
 
+  // Se lee una sola vez al montar (no en cada render).
+  const [currentUserId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('user_id') : null,
+  );
+
   // Carga la lista de usuarios para poder llamar a una persona concreta.
   useEffect(() => {
     if (!open || !token) return;
@@ -83,6 +113,19 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
     };
     void load();
   }, [open, token]);
+
+  const closeModal = useCallback(() => setOpen(false), []);
+
+  // Esc para cerrar el panel de llamados (la alerta entrante pide respuesta
+  // explícita, por eso no se cierra sola).
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, closeModal]);
 
   const handleSend = async () => {
     setSending(true);
@@ -113,8 +156,8 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
 
   // Cualquier usuario puede ser destinatario (el cajero también puede llamar a
   // cualquier mesero). Se excluye al propio usuario para no auto-llamarse.
-  const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('user_id') : null;
   const counterpartOptions = users.filter((u) => u.id !== currentUserId);
+  const pendingLabel = pending.length > 9 ? '9+' : String(pending.length);
 
   return (
     <>
@@ -125,37 +168,35 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
         }}
         aria-label="Llamar al personal"
         title="Llamar al personal"
-        className={
-          variant === 'sidebar'
-            ? 'w-full flex items-center justify-between px-3 py-3 rounded-xl transition-all duration-200 font-semibold text-teal-700 hover:bg-teal-50'
-            : variant === 'menu'
-              ? 'w-full text-left px-4 py-3 hover:bg-teal-50 text-gray-700 font-medium flex items-center gap-3 transition-colors border-t border-gray-50'
-              : 'relative inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/30 bg-white/15 px-3 font-semibold text-white shadow-sm transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
-        }
+        className={TRIGGER_CLASSES[variant]}
       >
         {variant === 'sidebar' ? (
           <>
             <span className="flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/5 bg-teal-100 shadow-sm">
-                <MdCampaign aria-hidden="true" focusable="false" className="text-lg text-teal-700" />
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-100 bg-indigo-50 shadow-sm">
+                <MdCampaign aria-hidden="true" focusable="false" className="text-lg text-indigo-600" />
               </span>
               <span className="text-[15px]">Llamar al personal</span>
             </span>
-            {pending.length > 0 && (
-              <span className="rounded-full bg-blue-600 px-2.5 py-1 text-xs font-black text-white shadow-sm">
-                {pending.length > 9 ? '9+' : pending.length}
+            {pending.length > 0 ? (
+              <span className="rounded-full bg-indigo-600 px-2.5 py-1 text-xs font-black text-white shadow-sm">
+                {pendingLabel}
               </span>
-            )}
+            ) : null}
           </>
         ) : (
           <>
-            <MdCampaign aria-hidden="true" focusable="false" className="text-xl text-teal-600" />
+            <MdCampaign
+              aria-hidden="true"
+              focusable="false"
+              className={variant === 'button' ? 'text-xl' : 'text-xl text-indigo-600'}
+            />
             <span>Llamar</span>
-            {pending.length > 0 && (
-              <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
-                {pending.length > 9 ? '9+' : pending.length}
+            {pending.length > 0 ? (
+              <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-600 px-1 text-xs font-bold text-white">
+                {pendingLabel}
               </span>
-            )}
+            ) : null}
           </>
         )}
       </button>
@@ -163,51 +204,56 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
       {/* Los modales se renderizan en un portal del body para que queden
           siempre centrados sobre toda la interfaz, sin importar si el botón
           vive dentro de un menú, un sidebar con transform o cualquier contenedor. */}
-      {open && createPortal(
+      {open ? createPortal(
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label="Llamados del personal"
+          onClick={closeModal}
         >
-          <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            {/* Header con color de la app */}
-            <div className="flex items-center justify-between bg-gradient-to-r from-teal-600 to-emerald-600 px-5 py-4">
+          <div
+            className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header neutro */}
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20">
-                  <FaBullhorn className="text-white" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50">
+                  <FaBullhorn className="text-indigo-600" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold leading-tight text-white">Llamados del personal</h2>
-                  <p className="text-xs text-teal-50">Envía un llamado y revisa quién te busca</p>
+                  <h2 className="text-lg font-semibold leading-tight text-slate-900">Llamados del personal</h2>
+                  <p className="text-xs text-slate-500">Envía un llamado y revisa quién te busca</p>
                 </div>
               </div>
               <button
-                onClick={() => setOpen(false)}
+                onClick={closeModal}
                 aria-label="Cerrar"
-                className="rounded-full p-2 text-white/80 transition hover:bg-white/20 hover:text-white"
+                className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
               >
                 <FaTimes />
               </button>
             </div>
 
-            <div className="space-y-5 overflow-y-auto p-5">
-              {error && (
+            <div className="space-y-6 overflow-y-auto p-5">
+              {error ? (
                 <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
                   {error}
                 </div>
-              )}
-              {sentOk && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+              ) : null}
+              {sentOk ? (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700">
+                  <FaCheck className="text-indigo-600" />
                   {sentOk}
                 </div>
-              )}
+              ) : null}
 
               {/* Enviar llamado */}
               <section>
                 <label
                   htmlFor="staff-call-message"
-                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+                  className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-500"
                 >
                   Mensaje (opcional)
                 </label>
@@ -218,11 +264,11 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                   placeholder="Escribe un mensaje corto"
                   rows={2}
                   maxLength={255}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 placeholder-slate-400 transition focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  className={INPUT_CLASSES}
                 />
 
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-semibold text-slate-600">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="text-xs font-medium text-slate-500">
                     Destino (rol)
                     <select
                       value={targetRole}
@@ -230,7 +276,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                         setTargetRole(e.target.value as 'mesero' | 'cajero');
                         setTargetUser('');
                       }}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-800 transition focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                      className={`${INPUT_CLASSES} mt-1.5 font-normal`}
                     >
                       <option value={role === 'mesero' ? 'cajero' : 'mesero'}>
                         {role === 'mesero' ? 'A caja' : 'A meseros'}
@@ -241,12 +287,12 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                     </select>
                   </label>
 
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="text-xs font-medium text-slate-500">
                     Persona concreta
                     <select
                       value={targetUser}
                       onChange={(e) => setTargetUser(e.target.value)}
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-800 transition focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                      className={`${INPUT_CLASSES} mt-1.5 font-normal`}
                     >
                       <option value="">Solo por rol</option>
                       {counterpartOptions.map((u) => (
@@ -261,7 +307,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                 <button
                   onClick={handleSend}
                   disabled={sending}
-                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 py-3 font-semibold text-white shadow-md shadow-teal-600/20 transition hover:from-teal-700 hover:to-emerald-700 active:scale-[0.99] disabled:opacity-60"
+                  className={`${PRIMARY_BUTTON_CLASSES} mt-5 w-full py-3`}
                 >
                   <FaPaperPlane /> {sending ? 'Enviando…' : 'Enviar llamado'}
                 </button>
@@ -269,11 +315,11 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
 
               {/* Pendientes */}
               <section>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-slate-500">
                   Llamados pendientes ({pending.length})
                 </h3>
                 {pending.length === 0 ? (
-                  <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                  <p className="rounded-xl border border-dashed border-slate-200 px-4 py-4 text-center text-sm text-slate-400">
                     Nadie te ha llamado todavía.
                   </p>
                 ) : (
@@ -281,23 +327,23 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                     {pending.map((call) => (
                       <li
                         key={call.id}
-                        className="rounded-xl border border-amber-200 bg-gradient-to-b from-amber-50 to-white p-3.5 shadow-sm"
+                        className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
                       >
-                        <p className="text-sm font-medium text-slate-800">{call.message}</p>
+                        <p className="text-sm font-medium text-slate-900">{call.message}</p>
                         <p className="mt-1 text-xs text-slate-500">
-                          De <strong>{call.from_name || call.from_role}</strong> ·{' '}
-                          {new Date(call.created_at).toLocaleString('es-CO')}
+                          De <strong className="font-semibold text-slate-600">{call.from_name || call.from_role}</strong>{' '}
+                          · {new Date(call.created_at).toLocaleString('es-CO')}
                         </p>
                         <div className="mt-3 flex gap-2">
                           <button
                             onClick={() => void acknowledge(call.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.98]"
+                            className={PRIMARY_BUTTON_CLASSES}
                           >
                             <FaCheck /> Voy
                           </button>
                           <button
                             onClick={() => void cancel(call.id)}
-                            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+                            className={SECONDARY_BUTTON_CLASSES}
                           >
                             Descartar
                           </button>
@@ -311,42 +357,42 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
           </div>
         </div>
         , document.body,
-      )}
+      ) : null}
 
       {/* Alerta de llamado entrante con vibración y trompeta */}
-      {incoming && createPortal(
+      {incoming ? createPortal(
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
           role="alertdialog"
           aria-modal="true"
           aria-label="Nuevo llamado"
         >
-          <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center gap-3 bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/25">
-                <FaBullhorn className="animate-bounce text-lg text-white" />
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
+            <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50">
+                <FaBullhorn className="animate-bounce text-indigo-600" />
               </div>
               <div>
-                <h3 className="text-lg font-bold leading-tight text-white">¡Te llaman!</h3>
-                <p className="text-xs text-amber-50">Alguien del personal te está buscando</p>
+                <h3 className="text-lg font-semibold leading-tight text-slate-900">¡Te llaman!</h3>
+                <p className="text-xs text-slate-500">Alguien del personal te está buscando</p>
               </div>
             </div>
             <div className="p-5">
-              <p className="text-slate-800">{incoming.message}</p>
+              <p className="text-sm text-slate-800">{incoming.message}</p>
               <p className="mt-1.5 text-xs text-slate-500">
-                De <strong>{incoming.from_name || incoming.from_role}</strong> ·{' '}
-                {new Date(incoming.created_at).toLocaleTimeString('es-CO')}
+                De <strong className="font-semibold text-slate-600">{incoming.from_name || incoming.from_role}</strong>{' '}
+                · {new Date(incoming.created_at).toLocaleTimeString('es-CO')}
               </p>
               <div className="mt-5 flex justify-end gap-2">
                 <button
                   onClick={() => setIncoming(null)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100"
+                  className={SECONDARY_BUTTON_CLASSES}
                 >
                   Cerrar
                 </button>
                 <button
                   onClick={() => void acknowledge(incoming.id)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.98]"
+                  className={PRIMARY_BUTTON_CLASSES}
                 >
                   <FaCheck /> Voy
                 </button>
@@ -355,9 +401,9 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
           </div>
         </div>
         , document.body,
-      )}
+      ) : null}
     </>
   );
 };
 
-export default StaffCallWidget;
+export default React.memo(StaffCallWidget);
