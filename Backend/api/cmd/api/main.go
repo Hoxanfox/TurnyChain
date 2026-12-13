@@ -120,7 +120,17 @@ func main() {
 	authService := service.NewAuthService(userRepo, sessionRepo)
 	menuService := service.NewMenuService(menuRepo, wsHub)
 
-	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo)
+	settingService := service.NewSettingService(settingRepo, wsHub)
+	// Migracion de arranque: si hay master key (SETTINGS_ENCRYPTION_KEY), los
+	// secretos guardados en texto plano pasan a formato cifrado.
+	if err := settingService.UpgradePlaintextSecrets(); err != nil {
+		log.Printf("[settings] No se pudieron cifrar los secretos existentes: %v", err)
+	}
+	// Estado de seguridad al arrancar (Fase 3/4): avisos de configuración.
+	if os.Getenv("BREB_WEBHOOK_SECRET") == "" {
+		log.Println("[security] BREB_WEBHOOK_SECRET sin configurar: /api/webhooks/breb acepta peticiones sin secreto (revisar env.prueba)")
+	}
+	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo, settingService)
 	orderService := service.NewOrderService(orderRepo, tableRepo, menuRepo, ingredientRepo, accompanimentRepo, wsHub, blockchainService, kitchenTicketService, cashRegisterRepo, stockRepo)
 	invoiceService := service.NewInvoiceService(orderRepo)
 	inventoryReceiptService := service.NewInventoryReceiptService(inventoryReceiptRepo, wsHub)
@@ -133,12 +143,6 @@ func main() {
 	printerService := service.NewPrinterService(printerRepo)
 	backupService := service.NewBackupService(db, blockchainService)
 	cashRegisterService := service.NewCashRegisterService(cashRegisterRepo)
-	settingService := service.NewSettingService(settingRepo, wsHub)
-	// Migración de arranque: si hay master key (SETTINGS_ENCRYPTION_KEY), los
-	// secretos guardados en texto plano pasan a formato cifrado.
-	if err := settingService.UpgradePlaintextSecrets(); err != nil {
-		log.Printf("[settings] No se pudieron cifrar los secretos existentes: %v", err)
-	}
 	bankTransferService := service.NewBankTransferService(bankTransferRepo)
 	employeeService := service.NewEmployeeService(employeeRepo)
 	attendanceService := service.NewAttendanceService(attendanceRepo, employeeRepo)

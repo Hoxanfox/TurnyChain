@@ -13,6 +13,10 @@ import (
 // conocido y se ignora a propósito (no es una alerta de pago).
 var ErrUntrustedSender = errors.New("remitente no confiable: correo ignorado")
 
+// ErrDuplicateTransfer indica que esa transferencia ya estaba registrada (el
+// mismo correo se procesó antes) y no se vuelve a insertar.
+var ErrDuplicateTransfer = errors.New("transferencia duplicada: ya registrada")
+
 type BankTransferService interface {
 	ProcessEmailWebhook(rawText string) (*domain.BankTransfer, error)
 	ProcessBankEmail(from, rawText string) (*domain.BankTransfer, error)
@@ -38,8 +42,11 @@ func (s *bankTransferService) ProcessEmailWebhook(rawText string) (*domain.BankT
 		return nil, err
 	}
 
-	// Save to DB
+	// Save to DB (con deduplicación por hash del correo original)
 	if err := s.repo.Create(transfer); err != nil {
+		if errors.Is(err, repository.ErrDuplicateTransfer) {
+			return nil, ErrDuplicateTransfer
+		}
 		return nil, err
 	}
 
