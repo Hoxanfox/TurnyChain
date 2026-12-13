@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import StaffCallWidget from '../../../../../features/shared/staffCalls/components/StaffCallWidget';
 
 interface CashierMobileSidebarProps {
   isOpen: boolean;
@@ -97,6 +98,7 @@ export const CashierMobileSidebar: React.FC<CashierMobileSidebarProps> = ({
               Operaciones
             </h3>
             <div className="space-y-1">
+              <StaffCallWidget role="cajero" variant="sidebar" onOpen={onClose} />
               <SidebarItem icon="🏪" text="Control de Caja" onClick={() => { onOpenCashRegister(); onClose(); }} customColor="text-emerald-700 hover:bg-emerald-50" iconBg="bg-emerald-100" />
               <SidebarItem icon="🪑" text="Mesas Activas" badge={quickTablesCount} onClick={() => { onOpenQuickTablePicker(); onClose(); }} customColor="text-blue-700 hover:bg-blue-50" iconBg="bg-blue-100" />
               <SidebarItem icon="📝" text="Tomar Comanda" onClick={() => { navigate('/cashier/take-order'); onClose(); }} customColor="text-teal-700 hover:bg-teal-50" iconBg="bg-teal-100" />
