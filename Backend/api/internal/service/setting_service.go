@@ -121,9 +121,33 @@ func (s *settingService) UpgradePlaintextSecrets() error {
 }
 
 func (s *settingService) UploadSettingImage(key string, file *multipart.FileHeader) (string, error) {
-	// Solo permitimos ciertos keys para imágenes
-	if key != "qr_code" && key != "logo" {
-		return "", fmt.Errorf("invalid setting key for image upload")
+	// Solo permitimos ciertos keys, cada uno con las extensiones que le
+	// corresponden (imágenes para logo/QR, audio para el ringtone de llamados).
+	allowedExts := map[string][]string{
+		"qr_code":                   {".png", ".jpg", ".jpeg", ".webp", ".gif"},
+		"logo":                      {".png", ".jpg", ".jpeg", ".webp", ".gif"},
+		"staff_call_ringtone_audio": {".mp3", ".wav", ".ogg", ".m4a", ".aac"},
+	}
+	exts, ok := allowedExts[key]
+	if !ok {
+		return "", fmt.Errorf("invalid setting key for file upload")
+	}
+
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	validExt := false
+	for _, e := range exts {
+		if e == ext {
+			validExt = true
+			break
+		}
+	}
+	if !validExt {
+		return "", fmt.Errorf("invalid file extension %q for key %q", ext, key)
+	}
+
+	// Límite de 10 MB: evita llenar el disco con archivos gigantes.
+	if file.Size > 10<<20 {
+		return "", fmt.Errorf("file too large (max 10MB)")
 	}
 
 	uploadDir := "./uploads/settings"

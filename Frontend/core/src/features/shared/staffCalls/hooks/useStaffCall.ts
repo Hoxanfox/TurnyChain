@@ -10,7 +10,7 @@ import {
   type StaffCall,
 } from '../api/staffCallsAPI';
 import { removeCall, setPendingCalls, upsertCall } from '../api/staffCallsSlice';
-import { notifyCall } from '../haptics';
+import { notifyCall, stopRingtone } from '../haptics';
 import type { AppDispatch, RootState } from '../../../../app/store';
 
 // Nombre del evento DOM que emite el hook de WebSocket del rol.
@@ -76,6 +76,8 @@ export function useStaffCall(token: string | null): UseStaffCallResult {
   const acknowledge = useCallback(async (id: string) => {
     const t = tokenRef.current;
     if (!t) return;
+    // Al contestar se corta la reproducción del ringtone en curso.
+    stopRingtone();
     try {
       await acknowledgeStaffCall(t, id);
       dispatch(removeCall(id));
@@ -88,6 +90,8 @@ export function useStaffCall(token: string | null): UseStaffCallResult {
   const cancel = useCallback(async (id: string) => {
     const t = tokenRef.current;
     if (!t) return;
+    // Al descartar también se corta el sonido.
+    stopRingtone();
     try {
       await cancelStaffCall(t, id);
       dispatch(removeCall(id));
