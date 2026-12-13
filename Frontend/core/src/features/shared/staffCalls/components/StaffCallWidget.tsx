@@ -32,6 +32,10 @@ interface UserOption {
   id: string;
   username: string;
   role: string;
+  /** Todos los roles del usuario (el campo role puede ser "admin,cajero"). */
+  roles: string[];
+  /** Usuario placeholder creado por la restauración blockchain (sin login). */
+  isPlaceholder: boolean;
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -79,7 +83,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
 
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
-  const [targetRole, setTargetRole] = useState<'mesero' | 'cajero'>(
+  const [targetRole, setTargetRole] = useState<string>(
     role === 'mesero' ? 'cajero' : 'mesero',
   );
   const [targetUser, setTargetUser] = useState('');
@@ -101,10 +105,18 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
         const response = await axios.get(`${API_BASE_URL}/api/users`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const list = (response.data as { id: string; username: string; role: string }[]).map((u) => ({
+        const list = (response.data as {
+          id: string;
+          username: string;
+          role: string;
+          roles?: string[];
+          is_placeholder?: boolean;
+        }[]).map((u) => ({
           id: u.id,
           username: u.username,
           role: u.role,
+          roles: u.roles ?? [u.role],
+          isPlaceholder: !!u.is_placeholder,
         }));
         setUsers(list);
       } catch {
@@ -141,7 +153,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
       if (targetUser) {
         req.to_user_id = targetUser;
       } else {
-        req.to_role = targetRole;
+        req.to_role = effectiveTargetRole;
       }
       await send(req);
       setSentOk('Llamado enviado.');
@@ -160,9 +172,33 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
     setTestMsg('Prueba reproducida: deberías haber escuchado la trompeta y sentido vibración.');
   };
 
-  // Cualquier usuario puede ser destinatario (el cajero también puede llamar a
-  // cualquier mesero). Se excluye al propio usuario para no auto-llamarse.
-  const counterpartOptions = users.filter((u) => u.id !== currentUserId);
+  // Personas llamables: se excluye el propio usuario (no auto-llamarse), los
+  // usuarios admin y los placeholders creados por la restauración blockchain
+  // (no pueden iniciar sesión, así que nunca responderían un llamado).
+  const counterpartOptions = users.filter((u) => {
+    if (u.id === currentUserId || u.isPlaceholder) return false;
+    return !u.roles.some((r) => r === 'admin');
+  });
+
+  // Roles destino: todos los presentes menos admin (mesero, cajero, gerente...).
+  const roleLabels: Record<string, string> = {
+    mesero: 'A meseros',
+    cajero: 'A caja',
+    gerente: 'A gerentes',
+  };
+  const roleOptions: string[] = [];
+  for (const u of counterpartOptions) {
+    for (const r of u.roles) {
+      if (r && r !== 'admin' && !roleOptions.includes(r)) {
+        roleOptions.push(r);
+      }
+    }
+  }
+  if (roleOptions.length === 0) {
+    roleOptions.push('mesero', 'cajero');
+  }
+  const effectiveTargetRole = roleOptions.includes(targetRole) ? targetRole : roleOptions[0];
+
   const pendingLabel = pending.length > 9 ? '9+' : String(pending.length);
 
   return (
@@ -277,19 +313,18 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                   <label className="text-xs font-medium text-slate-500">
                     Destino (rol)
                     <select
-                      value={targetRole}
+                      value={effectiveTargetRole}
                       onChange={(e) => {
-                        setTargetRole(e.target.value as 'mesero' | 'cajero');
+                        setTargetRole(e.target.value);
                         setTargetUser('');
                       }}
                       className={`${INPUT_CLASSES} mt-1.5 font-normal`}
                     >
-                      <option value={role === 'mesero' ? 'cajero' : 'mesero'}>
-                        {role === 'mesero' ? 'A caja' : 'A meseros'}
-                      </option>
-                      <option value={role === 'mesero' ? 'mesero' : 'cajero'}>
-                        {role === 'mesero' ? 'A otro mesero' : 'A otro cajero'}
-                      </option>
+                      {roleOptions.map((r) => (
+                        <option key={r} value={r}>
+                          {roleLabels[r] ?? `A ${r}s`}
+                        </option>
+                      ))}
                     </select>
                   </label>
 

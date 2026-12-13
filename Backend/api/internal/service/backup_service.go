@@ -963,7 +963,7 @@ func ensureUser(tx *sql.Tx, id uuid.UUID, name, role string) error {
 	}
 
 	_, err := tx.Exec(
-		`INSERT INTO users (id, username, password_hash, role, is_active) VALUES ($1, $2, 'blockchain-restaurado-sin-login', $3, true) ON CONFLICT (id) DO NOTHING`,
+		`INSERT INTO users (id, username, password_hash, role, is_active) VALUES ($1, $2, '`+domain.PlaceholderUserPasswordHash+`', $3, true) ON CONFLICT (id) DO NOTHING`,
 		id, username, role,
 	)
 	return err

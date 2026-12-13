@@ -95,7 +95,9 @@ func (s *staffCallService) CreateCall(caller StaffCaller, req domain.CreateStaff
 	if toUserID == nil && toRole == "" {
 		toRole = oppositeRole(caller.Role)
 	}
-	if toUserID == nil && toRole != "mesero" && toRole != "cajero" {
+	// Cualquier rol puede recibir llamados, excepto admin (el filtro del
+	// frontend tampoco lo ofrece).
+	if toUserID == nil && (toRole == "" || toRole == "admin") {
 		return nil, ErrStaffCallInvalid
 	}
 

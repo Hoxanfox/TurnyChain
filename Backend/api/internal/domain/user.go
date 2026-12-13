@@ -5,6 +5,11 @@ package domain
 
 import "github.com/google/uuid"
 
+// PlaceholderUserPasswordHash es la marca que deja la restauración blockchain
+// en los usuarios creados solo para satisfacer las FK de órdenes históricas
+// (no pueden iniciar sesión y no deben aparecer como destinatarios de llamados).
+const PlaceholderUserPasswordHash = "blockchain-restaurado-sin-login"
+
 type User struct {
 	ID           uuid.UUID `json:"id" db:"id"`
 	Username     string    `json:"username" db:"username"`
@@ -12,4 +17,6 @@ type User struct {
 	Role         string    `json:"role" db:"role"`
 	Roles        []string  `json:"roles,omitempty" db:"-"`
 	IsActive     bool      `json:"is_active" db:"is_active"`
+	// IsPlaceholder marca usuarios creados por la restauración blockchain.
+	IsPlaceholder bool `json:"is_placeholder,omitempty" db:"-"`
 }
