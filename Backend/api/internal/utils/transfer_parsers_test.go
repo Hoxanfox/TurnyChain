@@ -36,12 +36,6 @@ func TestParseTransferEmailBancolombia(t *testing.T) {
 	if transfer.BankName != "Bancolombia" {
 		t.Errorf("banco incorrecto: %q", transfer.BankName)
 	}
-	if transfer.AccountTail != "8753" {
-		t.Errorf("cuenta incorrecta: %q", transfer.AccountTail)
-	}
-	if transfer.PaymentKey != "@barrildelloco" {
-		t.Errorf("llave incorrecta: %q", transfer.PaymentKey)
-	}
 
 	// 13/12/2026 01:55 (UTC-5)
 	expected := time.Date(2026, time.December, 13, 1, 55, 0, 0, colombiaZone())

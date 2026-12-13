@@ -44,37 +44,36 @@ func ParseTransferEmail(rawText string) (*domain.BankTransfer, error) {
 //   @barrildelloco el 13/12/2026 a las 01:55.
 // ---------------------------------------------------------------------------
 
-// bancolombiaRegex captura: cuenta, remitente, monto, cuenta *xxxx, llave
-// @xxx, fecha y hora en una sola pasada sobre el texto ya limpio.
-var bancolombiaRegex = regexp.MustCompile(`(?i)bancolombia:\s*(.+?),\s*recibiste un pago de\s+(.+?)\s+por\s+\$\s*([\d\.,]+)\s+en tu cuenta\s+\*?(\d+)\s+conectado a la llave\s+(@?\S+)\s+el\s+(\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}\s+de\s+\w+\s+de\s+\d{4})\s+a\s+las\s+(\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?)`)
+// bancolombiaRegex captura remitente, monto, fecha y hora sobre el texto ya
+// limpio. La cuenta "*xxxx" y la llave "@xxx" solo se usan como anclas de la
+// frase (no se guardan: quedan en raw_text).
+var bancolombiaRegex = regexp.MustCompile(`(?i)bancolombia:\s*(?:.+?),\s*recibiste un pago de\s+(.+?)\s+por\s+\$\s*([\d\.,]+)\s+en tu cuenta\s+\*?\d+\s+conectado a la llave\s+@?\S+\s+el\s+(\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}\s+de\s+\w+\s+de\s+\d{4})\s+a\s+las\s+(\d{1,2}:\d{2}(?:\s*(?:a\.?m\.?|p\.?m\.?))?)`)
 
 type bancolombiaBreBParser struct{}
 
 func (bancolombiaBreBParser) Parse(rawText string) (*domain.BankTransfer, error) {
 	clean := cleanEmailText(rawText)
 	matches := bancolombiaRegex.FindStringSubmatch(clean)
-	if len(matches) < 8 {
+	if len(matches) < 5 {
 		return nil, fmt.Errorf("formato de correo Bancolombia no reconocido")
 	}
 
-	amount, err := parseAmountEsCO(matches[3])
+	amount, err := parseAmountEsCO(matches[2])
 	if err != nil {
 		return nil, fmt.Errorf("monto inválido en correo Bancolombia: %w", err)
 	}
 
 	transfer := &domain.BankTransfer{
-		ID:          uuid.New().String(),
-		Sender:      strings.TrimSpace(matches[2]),
-		Amount:      amount,
-		BankName:    "Bancolombia",
-		AccountTail: strings.TrimSpace(matches[4]),
-		PaymentKey:  strings.TrimSpace(matches[5]),
-		IsUsed:      false,
-		Timestamp:   time.Now().In(colombiaZone()), // fallback
-		RawText:     rawText,
+		ID:        uuid.New().String(),
+		Sender:    strings.TrimSpace(matches[1]),
+		Amount:    amount,
+		BankName:  "Bancolombia",
+		IsUsed:    false,
+		Timestamp: time.Now().In(colombiaZone()), // fallback
+		RawText:   rawText,
 	}
 
-	if timestamp, err := parseDateTimeEsCO(matches[6], matches[7]); err == nil {
+	if timestamp, err := parseDateTimeEsCO(matches[3], matches[4]); err == nil {
 		transfer.Timestamp = timestamp
 	}
 	return transfer, nil
