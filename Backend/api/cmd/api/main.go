@@ -121,6 +121,11 @@ func main() {
 	menuService := service.NewMenuService(menuRepo, wsHub)
 
 	settingService := service.NewSettingService(settingRepo, wsHub)
+	// Migracion de arranque: si hay master key (SETTINGS_ENCRYPTION_KEY), los
+	// secretos guardados en texto plano pasan a formato cifrado.
+	if err := settingService.UpgradePlaintextSecrets(); err != nil {
+		log.Printf("[settings] No se pudieron cifrar los secretos existentes: %v", err)
+	}
 	kitchenTicketService := service.NewKitchenTicketService(orderRepo, printerRepo, stationRepo, wsHub, menuRepo, settingService)
 	orderService := service.NewOrderService(orderRepo, tableRepo, menuRepo, ingredientRepo, accompanimentRepo, wsHub, blockchainService, kitchenTicketService, cashRegisterRepo, stockRepo)
 	invoiceService := service.NewInvoiceService(orderRepo)
