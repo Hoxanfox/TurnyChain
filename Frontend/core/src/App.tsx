@@ -23,6 +23,7 @@ import InventoryReceiptHistoryPage from './features/inventory/InventoryReceiptHi
 import ManagedStockPage from './features/inventory/ManagedStockPage';
 import ManagerDashboard from './features/manager/ManagerDashboard';
 import CashierMenuToolsPage from './features/cashier/CashierMenuToolsPage';
+import StaffCallAlert from './features/shared/staffCalls/components/StaffCallAlert';
 
 // Componente para gestionar la conexión WebSocket global
 const WebSocketManager: React.FC = () => {
@@ -94,6 +95,8 @@ const App: React.FC = () => {
     <Router>
       {/* 3. Activa el gestor de WebSockets solo si hay un usuario logueado */}
       {user && <WebSocketManager />}
+      {/* Alerta global de llamados del personal (siempre escucha: sonido + vibración) */}
+      {user && <StaffCallAlert />}
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/dashboard" element={<ProtectedRoute user={user} />} />

@@ -14,6 +14,7 @@ import {
   type CreateStaffCallRequest,
 } from '../api/staffCallsAPI';
 import { useStaffCall } from '../hooks/useStaffCall';
+import { notifyCall } from '../haptics';
 
 interface StaffCallWidgetProps {
   /** Rol del usuario que ve el widget. */
@@ -69,8 +70,6 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
   const token = useSelector((state: RootState) => state.auth.token);
   const {
     pending,
-    incoming,
-    setIncoming,
     send,
     acknowledge,
     cancel,
@@ -87,6 +86,7 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
   const [users, setUsers] = useState<UserOption[]>([]);
   const [sending, setSending] = useState(false);
   const [sentOk, setSentOk] = useState<string | null>(null);
+  const [testMsg, setTestMsg] = useState<string | null>(null);
 
   // Se lee una sola vez al montar (no en cada render).
   const [currentUserId] = useState<string | null>(() =>
@@ -152,6 +152,12 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
     } finally {
       setSending(false);
     }
+  };
+
+  // Prueba de sonido: reproduce la trompeta + vibración en este dispositivo.
+  const handleTest = () => {
+    notifyCall('call');
+    setTestMsg('Prueba reproducida: deberías haber escuchado la trompeta y sentido vibración.');
   };
 
   // Cualquier usuario puede ser destinatario (el cajero también puede llamar a
@@ -353,55 +359,26 @@ const StaffCallWidget: React.FC<StaffCallWidgetProps> = ({ role, variant = 'butt
                   </ul>
                 )}
               </section>
+
+              {/* Prueba de sonido y vibración */}
+              <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-slate-700">¿No escuchas los llamados?</p>
+                  <p className="text-xs text-slate-500">Prueba el sonido de trompeta y la vibración en este dispositivo.</p>
+                </div>
+                <button onClick={handleTest} className={SECONDARY_BUTTON_CLASSES}>
+                  Probar sonido
+                </button>
+              </section>
+              {testMsg ? (
+                <p className="text-xs text-indigo-600">{testMsg}</p>
+              ) : null}
             </div>
           </div>
         </div>
         , document.body,
       ) : null}
 
-      {/* Alerta de llamado entrante con vibración y trompeta */}
-      {incoming ? createPortal(
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
-          role="alertdialog"
-          aria-modal="true"
-          aria-label="Nuevo llamado"
-        >
-          <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-            <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50">
-                <FaBullhorn className="animate-bounce text-indigo-600" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold leading-tight text-slate-900">¡Te llaman!</h3>
-                <p className="text-xs text-slate-500">Alguien del personal te está buscando</p>
-              </div>
-            </div>
-            <div className="p-5">
-              <p className="text-sm text-slate-800">{incoming.message}</p>
-              <p className="mt-1.5 text-xs text-slate-500">
-                De <strong className="font-semibold text-slate-600">{incoming.from_name || incoming.from_role}</strong>{' '}
-                · {new Date(incoming.created_at).toLocaleTimeString('es-CO')}
-              </p>
-              <div className="mt-5 flex justify-end gap-2">
-                <button
-                  onClick={() => setIncoming(null)}
-                  className={SECONDARY_BUTTON_CLASSES}
-                >
-                  Cerrar
-                </button>
-                <button
-                  onClick={() => void acknowledge(incoming.id)}
-                  className={PRIMARY_BUTTON_CLASSES}
-                >
-                  <FaCheck /> Voy
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-        , document.body,
-      ) : null}
     </>
   );
 };
