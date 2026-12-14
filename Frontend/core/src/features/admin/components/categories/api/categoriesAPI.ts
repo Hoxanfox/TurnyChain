@@ -27,3 +27,15 @@ export const deleteCategory = async (id: string, token: string): Promise<{ id: s
   await axios.delete(`${API_URL}/${id}`, auth(token));
   return { id };
 };
+
+export const uploadCategoryImage = async (id: string, file: File, token: string): Promise<Category> => {
+  const formData = new FormData();
+  formData.append('image', file);
+  const response = await axios.post<Category>(`${API_URL}/${id}/image`, formData, {
+    headers: {
+      ...auth(token).headers,
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data;
+};

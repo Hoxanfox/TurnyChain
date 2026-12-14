@@ -34,13 +34,14 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
 
   // Extraer categorías únicas del menú
   const categories = useMemo(() => {
-    const categoryMap = new Map<string, { id: string; name: string }>();
+    const categoryMap = new Map<string, { id: string; name: string; image: string }>();
 
     menuItems.forEach(item => {
       if (item.category_id && !categoryMap.has(item.category_id)) {
         categoryMap.set(item.category_id, {
           id: item.category_id,
-          name: item.category_name || `Categoría ${item.category_id}`
+          name: item.category_name || `Categoría ${item.category_id}`,
+          image: item.category_image_url || ''
         });
       }
     });
@@ -155,9 +156,13 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
                       >
                         <span
                           aria-hidden="true"
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-bold text-sky-800 shadow-sm"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white text-sm font-bold text-sky-800 shadow-sm"
                         >
-                          {cat.name.charAt(0).toLocaleUpperCase()}
+                          {cat.image ? (
+                            <img src={cat.image} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            cat.name.charAt(0).toLocaleUpperCase()
+                          )}
                         </span>
                         <span className="mt-3 min-w-0">
                           <span title={cat.name} className="line-clamp-2 block text-sm font-bold text-slate-900">

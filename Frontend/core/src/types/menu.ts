@@ -16,6 +16,7 @@ export interface MenuItem {
   is_available: boolean;
   is_active?: boolean;
   image_url?: string;
+  category_image_url?: string;
   ingredients: Ingredient[];
   accompaniments: Accompaniment[];
   order_count?: number; // Contador de veces que se ha pedido (para popularidad)

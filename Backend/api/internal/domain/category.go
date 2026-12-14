@@ -11,4 +11,5 @@ type Category struct {
 	StationID   *uuid.UUID `json:"station_id,omitempty" db:"station_id"`
 	StationName *string    `json:"station_name,omitempty" db:"station_name"` // Join con stations (nullable)
 	TracksStock bool       `json:"tracks_stock" db:"tracks_stock"`
+	ImageURL    string     `json:"image_url,omitempty" db:"image_url"`
 }

@@ -594,6 +594,7 @@ func applyCashRegisterMigrations(db *sql.DB) error {
 			END IF;
 		END $$`,
 		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS tracks_stock boolean NOT NULL DEFAULT false`,
+		`ALTER TABLE categories ADD COLUMN IF NOT EXISTS image_url text NOT NULL DEFAULT ''`,
 		`DO $$
 		DECLARE item_stock_column_exists boolean;
 		BEGIN

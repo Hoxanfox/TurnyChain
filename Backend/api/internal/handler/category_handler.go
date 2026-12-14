@@ -64,3 +64,22 @@ func (h *CategoryHandler) Delete(c *fiber.Ctx) error {
 	if err := h.service.Delete(id); err != nil { return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not delete category"}) }
 	return c.SendStatus(fiber.StatusNoContent)
 }
+
+// UploadImage recibe la imagen de la categoría (campo "image") y la guarda.
+func (h *CategoryHandler) UploadImage(c *fiber.Ctx) error {
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
+	}
+
+	file, err := c.FormFile("image")
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Image file is required"})
+	}
+
+	cat, err := h.service.UploadImage(id, file)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(cat)
+}

@@ -73,7 +73,7 @@ func (r *menuRepository) CreateMenuItem(item *domain.MenuItem, ingredientIDs, ac
 func (r *menuRepository) GetMenuItems() ([]domain.MenuItem, error) {
 	query := `SELECT m.id, m.name, m.description, m.price, m.category_id, c.name as category_name, 
 	          m.is_available, m.order_count, (m.tracks_stock OR c.tracks_stock), m.stock_quantity, m.warehouse_quantity, m.display_quantity,
-	          COALESCE(m.image_url, '')
+	          COALESCE(m.image_url, ''), COALESCE(c.image_url, '')
 	          FROM menu_items m 
 	          JOIN categories c ON m.category_id = c.id 
 	          WHERE m.is_available = true 
@@ -90,7 +90,7 @@ func (r *menuRepository) GetMenuItems() ([]domain.MenuItem, error) {
 	for rows.Next() {
 		var item domain.MenuItem
 		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.CategoryID,
-			&item.CategoryName, &item.IsAvailable, &item.OrderCount, &item.TracksStock, &item.StockQuantity, &item.WarehouseQuantity, &item.DisplayQuantity, &item.ImageURL); err != nil {
+			&item.CategoryName, &item.IsAvailable, &item.OrderCount, &item.TracksStock, &item.StockQuantity, &item.WarehouseQuantity, &item.DisplayQuantity, &item.ImageURL, &item.CategoryImageURL); err != nil {
 			return nil, err
 		}
 		itemsMap[item.ID] = &item
@@ -260,7 +260,7 @@ func (r *menuRepository) SetMenuItemImage(itemID uuid.UUID, imageURL string) err
 func (r *menuRepository) getMenuItemByID(itemID uuid.UUID) (*domain.MenuItem, error) {
 	query := `SELECT m.id, m.name, m.description, m.price, m.category_id, c.name as category_name, 
 	          m.is_available, m.order_count, (m.tracks_stock OR c.tracks_stock), m.stock_quantity, m.warehouse_quantity, m.display_quantity,
-	          COALESCE(m.image_url, '')
+	          COALESCE(m.image_url, ''), COALESCE(c.image_url, '')
 	          FROM menu_items m 
 	          JOIN categories c ON m.category_id = c.id 
 	          WHERE m.id = $1`
@@ -268,7 +268,7 @@ func (r *menuRepository) getMenuItemByID(itemID uuid.UUID) (*domain.MenuItem, er
 	var item domain.MenuItem
 	err := r.db.QueryRow(query, itemID).Scan(
 		&item.ID, &item.Name, &item.Description, &item.Price, &item.CategoryID,
-		&item.CategoryName, &item.IsAvailable, &item.OrderCount, &item.TracksStock, &item.StockQuantity, &item.WarehouseQuantity, &item.DisplayQuantity, &item.ImageURL,
+		&item.CategoryName, &item.IsAvailable, &item.OrderCount, &item.TracksStock, &item.StockQuantity, &item.WarehouseQuantity, &item.DisplayQuantity, &item.ImageURL, &item.CategoryImageURL,
 	)
 	if err != nil {
 		return nil, err
