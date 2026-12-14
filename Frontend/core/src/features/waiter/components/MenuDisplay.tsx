@@ -152,26 +152,44 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
                         key={cat.id}
                         type="button"
                         onClick={() => setSelectedCategory(cat.id)}
-                        className="flex min-h-28 min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+                        className="relative flex min-h-28 min-w-0 flex-col justify-end overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-left transition-colors hover:border-sky-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
                       >
-                        <span
-                          aria-hidden="true"
-                          className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white text-sm font-bold text-sky-800 shadow-sm"
-                        >
-                          {cat.image ? (
-                            <img src={cat.image} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            cat.name.charAt(0).toLocaleUpperCase()
-                          )}
-                        </span>
-                        <span className="mt-3 min-w-0">
-                          <span title={cat.name} className="line-clamp-2 block text-sm font-bold text-slate-900">
-                            {cat.name}
+                        {cat.image ? (
+                          <>
+                            {/* Imagen de portada que cubre toda la tarjeta */}
+                            <img
+                              src={cat.image}
+                              alt=""
+                              className="absolute inset-0 h-full w-full object-cover"
+                            />
+                            {/* Degradado para que el texto se lea sobre la imagen */}
+                            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/85 via-slate-900/45 to-transparent px-3 pb-2.5 pt-10">
+                              <span title={cat.name} className="line-clamp-2 block text-sm font-bold text-white">
+                                {cat.name}
+                              </span>
+                              <span className="mt-0.5 block text-xs text-white/80">
+                                {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
+                              </span>
+                            </span>
+                          </>
+                        ) : (
+                          <span className="flex h-full w-full flex-col justify-between p-3">
+                            <span
+                              aria-hidden="true"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-bold text-sky-800 shadow-sm"
+                            >
+                              {cat.name.charAt(0).toLocaleUpperCase()}
+                            </span>
+                            <span className="mt-3 min-w-0">
+                              <span title={cat.name} className="line-clamp-2 block text-sm font-bold text-slate-900">
+                                {cat.name}
+                              </span>
+                              <span className="mt-1 block text-xs text-slate-500">
+                                {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
+                              </span>
+                            </span>
                           </span>
-                          <span className="mt-1 block text-xs text-slate-500">
-                            {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
-                          </span>
-                        </span>
+                        )}
                       </button>
                     );
                   })}
