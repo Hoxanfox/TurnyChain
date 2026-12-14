@@ -135,6 +135,7 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	categories.Post("/", middleware.RequireRole("cajero", "gerente", "admin"), categoryHandler.Create)
 	categories.Get("/", categoryHandler.GetAll)
 	categories.Put("/:id", middleware.RequireRole("cajero", "gerente", "admin"), categoryHandler.Update)
+	categories.Post("/:id/image", middleware.RequireRole("cajero", "gerente", "admin"), categoryHandler.UploadImage)
 	categories.Delete("/:id", middleware.RequireRole("cajero", "gerente", "admin"), categoryHandler.Delete)
 
 	// Rutas de Ingredientes

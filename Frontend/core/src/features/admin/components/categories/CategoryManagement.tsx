@@ -16,11 +16,13 @@ import {
   type ImportResult,
   type ImportedCategory
 } from '../../../../utils/excelUtils.ts';
-import { FaPlus, FaEdit, FaTrash, FaTags, FaTimes, FaSave } from 'react-icons/fa';
+import { FaPlus, FaEdit, FaTrash, FaTags, FaTimes, FaSave, FaImage } from 'react-icons/fa';
+import { uploadCategoryImage } from './api/categoriesAPI';
 
 const CategoryManagement: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const { items = [], status = 'idle' } = useSelector((state: RootState) => state.categories) || {};
+  const token = useSelector((state: RootState) => state.auth.token);
   const [name, setName] = useState('');
   const [stationId, setStationId] = useState('');
   const [tracksStock, setTracksStock] = useState(false);
@@ -74,6 +76,20 @@ const CategoryManagement: React.FC = () => {
     setName('');
     setStationId(category.station_id || '');
     setTracksStock(category.tracks_stock);
+  };
+
+  // Sube la imagen de una categoría (JPG/PNG/WebP, máx. 5 MB).
+  const handleUploadImage = async (category: Category, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    try {
+      await uploadCategoryImage(category.id, file, token);
+      await dispatch(fetchCategories()).unwrap();
+    } catch (error: any) {
+      window.alert(error?.response?.data?.error || 'No se pudo subir la imagen de la categoría.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleCancelEdit = () => {
@@ -237,8 +253,12 @@ const CategoryManagement: React.FC = () => {
             >
               <div className="flex items-start justify-between gap-2 sm:gap-3 mb-3">
                 <div className="flex items-center gap-2 sm:gap-3 flex-grow min-w-0">
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-orange-400 to-orange-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                    <FaTags className="text-white text-lg sm:text-xl" />
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-orange-400 to-orange-600 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
+                    {cat.image_url ? (
+                      <img src={cat.image_url} alt={cat.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <FaTags className="text-white text-lg sm:text-xl" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-grow">
                     <h3 className="font-bold text-gray-900 text-base sm:text-lg truncate">{cat.name}</h3>
@@ -246,6 +266,18 @@ const CategoryManagement: React.FC = () => {
                   </div>
                 </div>
                 <div className="flex gap-1 flex-shrink-0">
+                  <label
+                    className="p-1.5 sm:p-2 bg-orange-100 hover:bg-orange-200 text-orange-600 rounded-lg transition-colors cursor-pointer"
+                    title={cat.image_url ? 'Cambiar imagen' : 'Subir imagen'}
+                  >
+                    <FaImage className="text-sm sm:text-base" />
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp"
+                      className="hidden"
+                      onChange={(e) => handleUploadImage(cat, e)}
+                    />
+                  </label>
                   <button
                     onClick={() => handleEdit(cat)}
                     className="p-1.5 sm:p-2 bg-blue-100 hover:bg-blue-200 text-blue-600 rounded-lg transition-colors"

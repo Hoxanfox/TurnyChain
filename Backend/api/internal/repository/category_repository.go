@@ -14,6 +14,7 @@ type CategoryRepository interface {
 	GetAll() ([]domain.Category, error)
 	Update(id uuid.UUID, name string, stationID *uuid.UUID, tracksStock bool) (*domain.Category, error)
 	Delete(id uuid.UUID) error
+	SetImage(id uuid.UUID, imageURL string) (*domain.Category, error)
 }
 
 type categoryRepository struct{ db *sql.DB }
@@ -29,7 +30,7 @@ func (r *categoryRepository) Create(name string, stationID *uuid.UUID, tracksSto
 
 func (r *categoryRepository) GetAll() ([]domain.Category, error) {
 	query := `
-		SELECT c.id, c.name, c.station_id, s.name as station_name, c.tracks_stock
+		SELECT c.id, c.name, c.station_id, s.name as station_name, c.tracks_stock, COALESCE(c.image_url, '')
 		FROM categories c
 		LEFT JOIN stations s ON s.id = c.station_id
 		ORDER BY c.name
@@ -44,7 +45,7 @@ func (r *categoryRepository) GetAll() ([]domain.Category, error) {
 	categories := make([]domain.Category, 0)
 	for rows.Next() {
 		var cat domain.Category
-		if err := rows.Scan(&cat.ID, &cat.Name, &cat.StationID, &cat.StationName, &cat.TracksStock); err != nil {
+		if err := rows.Scan(&cat.ID, &cat.Name, &cat.StationID, &cat.StationName, &cat.TracksStock, &cat.ImageURL); err != nil {
 			return nil, err
 		}
 		categories = append(categories, cat)
@@ -68,4 +69,20 @@ func (r *categoryRepository) Delete(id uuid.UUID) error {
 	query := "DELETE FROM categories WHERE id = $1"
 	_, err := r.db.Exec(query, id)
 	return err
+}
+
+// SetImage guarda la URL de la imagen de la categoría.
+func (r *categoryRepository) SetImage(id uuid.UUID, imageURL string) (*domain.Category, error) {
+	cat := &domain.Category{}
+	query := `
+		UPDATE categories
+		SET image_url = $1
+		WHERE id = $2
+		RETURNING id, name, station_id, tracks_stock, COALESCE(image_url, '')
+	`
+	err := r.db.QueryRow(query, imageURL, id).Scan(&cat.ID, &cat.Name, &cat.StationID, &cat.TracksStock, &cat.ImageURL)
+	if err != nil {
+		return nil, err
+	}
+	return cat, nil
 }
