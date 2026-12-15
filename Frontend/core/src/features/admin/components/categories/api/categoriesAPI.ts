@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { compressImage } from '../../../../../utils/imageUtils';
 import type { Category } from '../../../../../types/categories.ts';
 
 const API_URL = '/api/categories';
@@ -29,8 +30,10 @@ export const deleteCategory = async (id: string, token: string): Promise<{ id: s
 };
 
 export const uploadCategoryImage = async (id: string, file: File, token: string): Promise<Category> => {
+  // Comprime antes de subir: imágenes más livianas cargan mucho más rápido.
+  const compressed = await compressImage(file, 1200, 0.82);
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append('image', compressed);
   const response = await axios.post<Category>(`${API_URL}/${id}/image`, formData, {
     headers: {
       ...auth(token).headers,

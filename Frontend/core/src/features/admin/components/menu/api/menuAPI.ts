@@ -2,6 +2,7 @@
 // ARCHIVO 2: /src/features/menu/menuAPI.ts (ACTUALIZADO)
 // =================================================================
 import axios from 'axios';
+import { compressImage } from '../../../../../utils/imageUtils';
 import type { MenuItem } from '../../../../../types/menu.ts';
 
 const API_URL = '/api/menu';
@@ -42,8 +43,10 @@ export const deleteMenuItem = async (itemId: string, token: string): Promise<{ i
 };
 
 export const uploadMenuItemImage = async (itemId: string, file: File, token: string): Promise<MenuItem> => {
+  // Comprime antes de subir: imágenes más livianas cargan mucho más rápido.
+  const compressed = await compressImage(file, 1200, 0.82);
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append('image', compressed);
   const response = await axios.post<MenuItem>(`${API_URL}/${itemId}/image`, formData, {
     headers: {
       Authorization: `Bearer ${token}`,
