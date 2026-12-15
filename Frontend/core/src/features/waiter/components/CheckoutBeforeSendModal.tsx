@@ -439,7 +439,7 @@ const CheckoutBeforeSendModal: React.FC<CheckoutBeforeSendModalProps> = ({
               ) : (
                 // PREVISUALIZACIÓN DE FOTO
                 <div className="relative rounded-2xl overflow-hidden border-2 border-green-300 shadow-lg">
-                  <img src={previewUrl} alt="Comprobante" className="w-full h-56 object-cover" />
+                  <img loading="lazy" decoding="async" src={previewUrl} alt="Comprobante" className="w-full h-56 object-cover" />
 
                   {/* Botón para borrar y reintentar */}
                   <button
@@ -488,7 +488,7 @@ const CheckoutBeforeSendModal: React.FC<CheckoutBeforeSendModalProps> = ({
                           </span>
                           {p.file && (
                             <div className="ml-2">
-                              <img 
+                              <img loading="lazy" decoding="async" 
                                 src={URL.createObjectURL(p.file)} 
                                 alt="Comprobante" 
                                 className="w-10 h-10 object-cover rounded border border-gray-300 cursor-pointer hover:opacity-80 transition-opacity" 
@@ -616,7 +616,7 @@ const CheckoutBeforeSendModal: React.FC<CheckoutBeforeSendModalProps> = ({
                         </div>
                       ) : (
                         <div className="relative rounded-xl overflow-hidden border-2 border-green-300">
-                          <img src={splitPreviewUrl} alt="Comprobante parcial" className="w-full h-32 object-cover" />
+                          <img loading="lazy" decoding="async" src={splitPreviewUrl} alt="Comprobante parcial" className="w-full h-32 object-cover" />
                           <button
                             onClick={handleRemoveSplitPhoto}
                             className="absolute top-2 right-2 bg-red-600 text-white p-1.5 rounded-full shadow-lg"
@@ -711,7 +711,7 @@ const CheckoutBeforeSendModal: React.FC<CheckoutBeforeSendModalProps> = ({
             >
               <MdClose size={24} />
             </button>
-            <img src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
+            <img loading="lazy" decoding="async" src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
           </div>
         </div>
       )}

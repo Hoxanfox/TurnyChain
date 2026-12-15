@@ -2,28 +2,31 @@
 // ARCHIVO 2: /src/App.tsx (ACTUALIZADO)
 // Propósito: Usar el nuevo hook para gestionar la conexión WebSocket.
 // =================================================================
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { type RootState } from './app/store';
 import { settingsAPI } from './features/settings/api/settingsAPI';
 import LoginPage from './features/auth/LoginPage';
-import AdminDashboard from './features/admin/AdminDashboard';
-import WaiterDashboard from './features/waiter/WaiterDashboard';
-import CashierDashboard from './features/cashier/CashierDashboard';
 import type { User } from './types/auth';
 import { useWebSockets } from './hooks/useWebSockets'; // <-- 1. IMPORTAR EL HOOK
 
-import CashierOrderSearchPage from './features/cashier/CashierOrderSearchPage';
-import CashierWaiterSearchPage from './features/cashier/CashierWaiterSearchPage';
-import CashierMetricsPage from './features/cashier/components/cashierDashboardMobile/pages/CashierMetricsPage';
-import CashierInvoiceHistoryPage from './features/cashier/components/cashierDashboardMobile/pages/CashierInvoiceHistoryPage';
-import InventoryReceiptPage from './features/inventory/InventoryReceiptPage';
-import InventoryReceiptHistoryPage from './features/inventory/InventoryReceiptHistoryPage';
-import ManagedStockPage from './features/inventory/ManagedStockPage';
-import ManagerDashboard from './features/manager/ManagerDashboard';
-import CashierMenuToolsPage from './features/cashier/CashierMenuToolsPage';
-import CashierPrinterToolsPage from './features/cashier/CashierPrinterToolsPage';
+// Carga diferida por ruta (code splitting): cada pantalla se descarga solo
+// cuando se visita, así la primera carga trae el texto y lo esencial; las
+// imágenes y los módulos pesados (Excel, gráficos) llegan después o nunca.
+const AdminDashboard = lazy(() => import('./features/admin/AdminDashboard'));
+const WaiterDashboard = lazy(() => import('./features/waiter/WaiterDashboard'));
+const CashierDashboard = lazy(() => import('./features/cashier/CashierDashboard'));
+const CashierOrderSearchPage = lazy(() => import('./features/cashier/CashierOrderSearchPage'));
+const CashierWaiterSearchPage = lazy(() => import('./features/cashier/CashierWaiterSearchPage'));
+const CashierMetricsPage = lazy(() => import('./features/cashier/components/cashierDashboardMobile/pages/CashierMetricsPage'));
+const CashierInvoiceHistoryPage = lazy(() => import('./features/cashier/components/cashierDashboardMobile/pages/CashierInvoiceHistoryPage'));
+const InventoryReceiptPage = lazy(() => import('./features/inventory/InventoryReceiptPage'));
+const InventoryReceiptHistoryPage = lazy(() => import('./features/inventory/InventoryReceiptHistoryPage'));
+const ManagedStockPage = lazy(() => import('./features/inventory/ManagedStockPage'));
+const ManagerDashboard = lazy(() => import('./features/manager/ManagerDashboard'));
+const CashierMenuToolsPage = lazy(() => import('./features/cashier/CashierMenuToolsPage'));
+const CashierPrinterToolsPage = lazy(() => import('./features/cashier/CashierPrinterToolsPage'));
 import StaffCallAlert from './features/shared/staffCalls/components/StaffCallAlert';
 
 // Componente para gestionar la conexión WebSocket global
@@ -74,7 +77,7 @@ const App: React.FC = () => {
           link.rel = 'icon';
           document.head.appendChild(link);
         }
-        link.href = `${logoUrl}?v=${new Date().getTime()}`;
+        link.href = `${logoUrl}?v=${localStorage.getItem('app_asset_version') || '1'}`;
       }
     } catch (err) {
       console.error("Error loading logo for favicon:", err);
@@ -98,6 +101,13 @@ const App: React.FC = () => {
       {user && <WebSocketManager />}
       {/* Alerta global de llamados del personal (siempre escucha: sonido + vibración) */}
       {user && <StaffCallAlert />}
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+            Cargando…
+          </div>
+        }
+      >
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/dashboard" element={<ProtectedRoute user={user} />} />
@@ -125,6 +135,7 @@ const App: React.FC = () => {
         } />
         <Route path="*" element={<Navigate to={user ? "/dashboard" : "/login"} replace />} />
       </Routes>
+      </Suspense>
     </Router>
   );
 };

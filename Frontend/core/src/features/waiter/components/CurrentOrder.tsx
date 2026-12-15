@@ -144,7 +144,7 @@ const CurrentOrder: React.FC<CurrentOrderProps> = ({
                 <div className="flex items-start gap-3">
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100">
                     {item.image_url ? (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={item.image_url}
                         alt={item.name}
                         className="h-full w-full object-cover"

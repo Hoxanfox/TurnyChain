@@ -126,7 +126,7 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
               className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 p-1 shadow-sm transition hover:border-indigo-400 hover:bg-indigo-100"
               aria-label={`Ver imagen de ${item.name}`}
             >
-              <img src={item.image_url} alt="" className="h-9 w-9 rounded object-cover" />
+              <img loading="lazy" decoding="async" src={item.image_url} alt="" className="h-9 w-9 rounded object-cover" />
             </button>
           )}
         </div>
@@ -274,7 +274,7 @@ const CustomizeOrderItemModal: React.FC<CustomizeOrderItemModalProps> = ({ item,
                   >
                     ×
                   </button>
-                  <img src={item.image_url} alt={`Imagen de ${item.name}`} className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl" />
+                  <img loading="lazy" decoding="async" src={item.image_url} alt={`Imagen de ${item.name}`} className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl" />
                 </div>
           </div>
         )}

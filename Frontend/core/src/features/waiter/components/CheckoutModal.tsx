@@ -903,7 +903,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </>
                     ) : (
                       <div className="relative rounded-2xl overflow-hidden border border-slate-200">
-                        <img src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
+                        <img loading="lazy" decoding="async" src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
                         <button
                           onClick={handleRemovePhoto}
                           disabled={isSubmitting}
@@ -937,7 +937,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <div className="flex items-center justify-between px-4 py-3">
                         <span className="text-sm text-slate-500">Comprobante</span>
                         {currentPreviewUrl ? (
-                          <img src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
+                          <img loading="lazy" decoding="async" src={currentPreviewUrl} alt="Comprobante" className="w-12 h-12 object-cover rounded-lg border border-slate-200" />
                         ) : (
                           <span className="text-xs font-semibold text-red-500">Falta comprobante (obligatorio)</span>
                         )}
@@ -1114,7 +1114,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <p className="text-sm font-semibold text-slate-800 capitalize">{p.method}</p>
                       {p.method === 'transferencia' && p.file && (
                         <div className="mt-1.5 flex items-center gap-2">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={URL.createObjectURL(p.file)}
                             alt="Comprobante"
                             className="w-12 h-12 object-cover rounded-lg border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
@@ -1168,7 +1168,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             >
               <MdClose size={24} />
             </button>
-            <img src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
+            <img loading="lazy" decoding="async" src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
           </div>
         </div>
       )}
