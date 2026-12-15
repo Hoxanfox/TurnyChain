@@ -145,7 +145,7 @@ export const CashierMobileUrgentList: React.FC<CashierMobileUrgentListProps> = (
             >
               &times;
             </button>
-            <img
+            <img loading="lazy" decoding="async"
               src={selectedImage}
               alt="Comprobante completo"
               className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl border border-gray-800"

@@ -59,7 +59,7 @@ const QRModal: React.FC<QRModalProps> = ({ onClose }) => {
                 <div className="h-4 w-32 bg-gray-200 rounded"></div>
               </div>
             ) : qrCodePath ? (
-              <img 
+              <img loading="lazy" decoding="async" 
                 src={getFullUrl(qrCodePath)} 
                 alt="QR Code" 
                 className="w-full max-w-[250px] h-auto object-contain rounded-lg"

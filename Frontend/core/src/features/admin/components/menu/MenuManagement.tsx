@@ -209,7 +209,7 @@ const MenuManagement: React.FC = () => {
                     {/* Imagen */}
                     <div className="flex-shrink-0">
                       {item.image_url ? (
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={item.image_url}
                           alt={item.name}
                           className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg object-cover shadow-sm"
@@ -301,7 +301,7 @@ const MenuManagement: React.FC = () => {
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           {item.image_url ? (
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={item.image_url}
                               alt={item.name}
                               className="w-12 h-12 rounded-lg object-cover shadow-sm"
@@ -370,7 +370,7 @@ const MenuManagement: React.FC = () => {
                   {/* Imagen destacada */}
                   <div className="relative h-40 bg-gray-200">
                     {item.image_url ? (
-                      <img
+                      <img loading="lazy" decoding="async"
                         src={item.image_url}
                         alt={item.name}
                         className="w-full h-full object-cover"

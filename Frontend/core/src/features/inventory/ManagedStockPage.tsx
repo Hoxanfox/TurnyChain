@@ -269,7 +269,7 @@ const ManagedStockPage: React.FC = () => {
                           className={`flex min-h-28 items-center gap-3 rounded-2xl border p-3 text-left transition ${isSelected ? 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-100' : 'border-slate-200 bg-white hover:border-emerald-300'}`}
                         >
                           {item.image_url ? (
-                            <img src={item.image_url} alt={item.name} className="h-20 w-20 shrink-0 rounded-xl object-cover" />
+                            <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="h-20 w-20 shrink-0 rounded-xl object-cover" />
                           ) : (
                             <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-3xl">🍽️</div>
                           )}
@@ -373,7 +373,7 @@ const ManagedStockPage: React.FC = () => {
                               className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200"
                               aria-label={`Ver imagen de ${item.name}`}
                             >
-                              <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+                              <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
                             </button>
                           ) : (
                             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-2xl">🍽️</div>
@@ -541,7 +541,7 @@ const ManagedStockPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         {item.image_url ? (
                           <button type="button" onClick={() => setPreviewItem(item)} className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200">
-                            <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+                            <img loading="lazy" decoding="async" src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
                           </button>
                         ) : (
                           <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-2xl">🍽️</div>
@@ -645,7 +645,7 @@ const ManagedStockPage: React.FC = () => {
             >
               ×
             </button>
-            <img src={previewItem.image_url} alt={previewItem.name} className="max-h-[68vh] w-full object-contain" />
+            <img loading="lazy" decoding="async" src={previewItem.image_url} alt={previewItem.name} className="max-h-[68vh] w-full object-contain" />
             <div className="p-4">
               <p className="text-xl font-black text-slate-900">{previewItem.name}</p>
               <p className="mt-1 text-sm font-semibold text-slate-500">{previewItem.category_name}</p>

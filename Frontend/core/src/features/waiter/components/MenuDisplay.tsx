@@ -157,7 +157,7 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
                         {cat.image ? (
                           <>
                             {/* Imagen de portada que cubre toda la tarjeta */}
-                            <img
+                            <img loading="lazy" decoding="async"
                               src={cat.image}
                               alt=""
                               className="absolute inset-0 h-full w-full object-cover"
@@ -282,7 +282,7 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
                     >
                       <div className="relative h-28 w-full shrink-0 overflow-hidden bg-slate-100">
                         {item.image_url ? (
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={item.image_url}
                             alt=""
                             onClick={(event) => {
@@ -383,7 +383,7 @@ const MenuDisplay: React.FC<MenuDisplayProps> = ({ onAddToCart }) => {
             >
               ×
             </button>
-            <img
+            <img loading="lazy" decoding="async"
               src={previewItem.image_url}
               alt={`Imagen de ${previewItem.name}`}
               className="max-h-[85vh] w-full object-contain"

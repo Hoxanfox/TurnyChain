@@ -581,7 +581,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           {p.method === 'transferencia' && p.file && (
                             <div className="mt-2">
                               <p className="text-xs text-gray-500 mb-1">📷 Comprobante adjunto:</p>
-                              <img 
+                              <img loading="lazy" decoding="async" 
                                 src={URL.createObjectURL(p.file)} 
                                 alt="Comprobante" 
                                 className="w-16 h-16 object-cover rounded-md border border-gray-300 cursor-pointer hover:opacity-80 transition-opacity" 
@@ -843,7 +843,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   ) : (
                     <div className="relative rounded-2xl overflow-hidden border-2 border-green-300 shadow-md">
-                      <img src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
+                      <img loading="lazy" decoding="async" src={currentPreviewUrl} alt="Comprobante" className="w-full h-40 object-cover" />
                       <button
                         onClick={handleRemovePhoto}
                         disabled={isSubmitting}
@@ -899,7 +899,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
             >
               <MdClose size={24} />
             </button>
-            <img src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
+            <img loading="lazy" decoding="async" src={fullscreenImage} alt="Comprobante Completo" className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl" />
           </div>
         </div>
       )}

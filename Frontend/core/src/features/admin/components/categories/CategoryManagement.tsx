@@ -255,7 +255,7 @@ const CategoryManagement: React.FC = () => {
                 <div className="flex items-center gap-2 sm:gap-3 flex-grow min-w-0">
                   <div className="w-10 h-10 sm:w-12 sm:h-12 bg-gradient-to-br from-orange-400 to-orange-600 rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden">
                     {cat.image_url ? (
-                      <img src={cat.image_url} alt={cat.name} className="w-full h-full object-cover" />
+                      <img loading="lazy" decoding="async" src={cat.image_url} alt={cat.name} className="w-full h-full object-cover" />
                     ) : (
                       <FaTags className="text-white text-lg sm:text-xl" />
                     )}

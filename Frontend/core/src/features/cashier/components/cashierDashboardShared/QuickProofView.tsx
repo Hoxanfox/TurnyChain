@@ -276,7 +276,7 @@ export const QuickProofView: React.FC<QuickProofViewProps> = ({
             ) : imageUrl && !imageError ? (
               <div className="p-4 rounded-xl border border-gray-200 bg-white shadow-sm">
                 <p className="text-sm font-semibold mb-2">Comprobante principal:</p>
-                <img
+                <img loading="lazy" decoding="async"
                   src={imageUrl}
                   alt="Comprobante de pago"
                   className="w-full rounded-lg border-2 border-gray-300 shadow-lg cursor-pointer hover:border-blue-500 transition-all"
@@ -482,7 +482,7 @@ export const QuickProofView: React.FC<QuickProofViewProps> = ({
             >
               ×
             </button>
-            <img
+            <img loading="lazy" decoding="async"
               src={selectedPaymentImage || imageUrl!}
               alt="Comprobante completo"
               className="max-w-full max-h-[95vh] object-contain rounded-lg"

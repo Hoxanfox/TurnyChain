@@ -175,7 +175,7 @@ const PaymentInfoSection: React.FC<PaymentInfoSectionProps> = ({ order }) => {
                       const imgUrl = getPaymentProofUrl(path.trim());
                       return (
                         <div key={idx} className="relative group">
-                          <img
+                          <img loading="lazy" decoding="async"
                             src={imgUrl}
                             alt={`Comprobante ${idx + 1}`}
                             className="w-28 h-28 object-cover rounded-lg border border-slate-300 group-hover:border-indigo-400 group-hover:shadow-md transition-all cursor-pointer"
@@ -244,7 +244,7 @@ const PaymentInfoSection: React.FC<PaymentInfoSectionProps> = ({ order }) => {
             >
               &times;
             </button>
-            <img
+            <img loading="lazy" decoding="async"
               src={selectedImage}
               alt="Comprobante completo"
               className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl border border-gray-800"

@@ -78,7 +78,7 @@ const LoginPage: React.FC = () => {
 
   const Brand = () => (
     <div className="flex items-center gap-3">
-      {logoUrl ? <img src={logoUrl} alt={appName} className="h-12 w-12 rounded-xl bg-white object-contain p-1" /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-xl font-black text-blue-700">{appName.charAt(0)}</div>}
+      {logoUrl ? <img loading="lazy" decoding="async" src={logoUrl} alt={appName} className="h-12 w-12 rounded-xl bg-white object-contain p-1" /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-xl font-black text-blue-700">{appName.charAt(0)}</div>}
       <div><h1 className="text-xl font-black">{appName}</h1></div>
     </div>
   );

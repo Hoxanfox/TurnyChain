@@ -160,6 +160,8 @@ const SettingsManagement: React.FC = () => {
     try {
       if (!token) throw new Error('No token found');
       const response = await settingsAPI.uploadImage(key, file, token);
+      // Cambia la versión estable de caché para que el navegador recargue la imagen.
+      localStorage.setItem('app_asset_version', String(Date.now()));
       if (key === 'qr_code') setQrCodePath(response.url);
       if (key === 'logo') {
         setLogoPath(response.url);
@@ -180,7 +182,9 @@ const SettingsManagement: React.FC = () => {
     const normalizedPath = path.startsWith('/uploads/') ? path.replace('/uploads/', '/api/static/') : path;
     const API_URL = import.meta.env.VITE_API_URL || '/api';
     const base = API_URL.startsWith('http') ? API_URL : `${window.location.origin}${API_URL}`;
-    return `${base.replace('/api', '')}${normalizedPath}?v=${new Date().getTime()}`; // cache buster
+    // Cache buster estable: solo cambia cuando se sube un logo/QR nuevo, para
+    // que el navegador pueda cachear la imagen entre recargas.
+    return `${base.replace('/api', '')}${normalizedPath}?v=${localStorage.getItem('app_asset_version') || '1'}`;
   };
 
   if (!isUnlocked) {
@@ -382,7 +386,7 @@ const SettingsManagement: React.FC = () => {
           
           <div className="bg-gray-50 rounded-xl border-2 border-dashed border-gray-300 p-6 flex flex-col items-center justify-center mb-4">
             {logoPath ? (
-              <img src={getFullUrl(logoPath)} alt="Logo" className="h-32 object-contain mb-4 rounded" />
+              <img loading="lazy" decoding="async" src={getFullUrl(logoPath)} alt="Logo" className="h-32 object-contain mb-4 rounded" />
             ) : (
               <div className="text-gray-400 mb-4 flex flex-col items-center">
                 <FaImage className="text-4xl mb-2 opacity-50" />
@@ -416,7 +420,7 @@ const SettingsManagement: React.FC = () => {
           
           <div className="bg-gray-50 rounded-xl border-2 border-dashed border-gray-300 p-6 flex flex-col items-center justify-center mb-4">
             {qrCodePath ? (
-              <img src={getFullUrl(qrCodePath)} alt="QR Code" className="h-48 w-48 object-contain mb-4 rounded" />
+              <img loading="lazy" decoding="async" src={getFullUrl(qrCodePath)} alt="QR Code" className="h-48 w-48 object-contain mb-4 rounded" />
             ) : (
               <div className="text-gray-400 mb-4 flex flex-col items-center">
                 <FaQrcode className="text-5xl mb-2 opacity-50" />

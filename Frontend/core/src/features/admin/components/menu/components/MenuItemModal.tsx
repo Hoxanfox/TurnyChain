@@ -234,7 +234,7 @@ const MenuItemModal: React.FC<MenuItemModalProps> = ({ item, onClose }) => {
             <div className="mt-3 flex items-center gap-4">
               <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-indigo-200 bg-white">
                 {imagePreview ? (
-                  <img src={imagePreview} alt="Vista previa" className="h-full w-full object-cover" />
+                  <img loading="lazy" decoding="async" src={imagePreview} alt="Vista previa" className="h-full w-full object-cover" />
                 ) : (
                   <div className="flex h-full items-center justify-center text-3xl text-indigo-300">🍽️</div>
                 )}
