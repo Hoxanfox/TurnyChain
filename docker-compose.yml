@@ -58,6 +58,14 @@ services:
       - uploads_data:/app/uploads
     restart: unless-stopped
 
+  # --- 2.5 OCR LOCAL (lectura de fotos de báscula/tickets, sin APIs pagas) ---
+  ocr:
+    build: ./Backend/ocr-service
+    container_name: restaurant_ocr_container
+    ports:
+      - "8092:8090"
+    restart: unless-stopped
+
   # --- 3. FRONTEND (REACT) ---
   frontend:
     build: 
