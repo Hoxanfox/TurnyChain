@@ -1,0 +1,90 @@
+import axios from 'axios';
+
+const API_URL = '/api';
+
+export interface ReceptionWeighing {
+  id?: string;
+  seq: number;
+  weight_kg: number;
+  label?: string;
+}
+
+export interface ReceptionItem {
+  id?: string;
+  item_name: string;
+  item_type: string;
+  bag_count: number;
+  total_weight_kg: number;
+  notes?: string;
+  weighings: ReceptionWeighing[];
+}
+
+export interface Reception {
+  id: string;
+  folio: string;
+  status: 'draft' | 'confirmed' | 'cancelled';
+  received_by: string;
+  received_by_name?: string;
+  supplier_name: string;
+  temperature_c?: number | null;
+  photo_url?: string;
+  notes?: string;
+  created_at: string;
+  confirmed_at?: string | null;
+  items: ReceptionItem[];
+}
+
+export interface StockBag {
+  id: string;
+  reception_id?: string;
+  folio?: string;
+  item_name: string;
+  item_type: string;
+  weight_kg: number;
+  lot?: string;
+  status: 'available' | 'reserved' | 'used' | 'waste';
+  created_at: string;
+}
+
+const auth = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+
+export const receptionsAPI = {
+  create: async (data: Partial<Reception>, token: string): Promise<Reception> => {
+    const response = await axios.post<Reception>(`${API_URL}/receptions`, data, auth(token));
+    return response.data;
+  },
+  update: async (id: string, data: Partial<Reception>, token: string): Promise<Reception> => {
+    const response = await axios.put<Reception>(`${API_URL}/receptions/${id}`, data, auth(token));
+    return response.data;
+  },
+  get: async (id: string, token: string): Promise<Reception> => {
+    const response = await axios.get<Reception>(`${API_URL}/receptions/${id}`, auth(token));
+    return response.data;
+  },
+  list: async (token: string, page = 1, limit = 20): Promise<{ data: Reception[]; total: number }> => {
+    const response = await axios.get(`${API_URL}/receptions`, { params: { page, limit }, ...auth(token) });
+    return response.data as { data: Reception[]; total: number };
+  },
+  confirm: async (id: string, token: string): Promise<Reception> => {
+    const response = await axios.post<Reception>(`${API_URL}/receptions/${id}/confirm`, {}, auth(token));
+    return response.data;
+  },
+  cancel: async (id: string, token: string): Promise<void> => {
+    await axios.post(`${API_URL}/receptions/${id}/cancel`, {}, auth(token));
+  },
+  listBags: async (token: string, params: { status?: string; item_type?: string; page?: number } = {}): Promise<{ data: StockBag[]; total: number }> => {
+    const response = await axios.get(`${API_URL}/inventory/bags`, { params, ...auth(token) });
+    return response.data as { data: StockBag[]; total: number };
+  },
+  bagMovement: async (id: string, action: 'reservar' | 'usar' | 'merma' | 'devolver', reason: string, token: string): Promise<void> => {
+    await axios.post(`${API_URL}/inventory/bags/${id}/movement`, { action, reason }, auth(token));
+  },
+};
+
+export const RECEPTION_ITEM_TYPES: { value: string; label: string }[] = [
+  { value: 'carne_cruda', label: 'Carne cruda' },
+  { value: 'carne_adobada', label: 'Carne adobada (bolsas)' },
+  { value: 'bolsa_otro', label: 'Otro producto en bolsa' },
+  { value: 'semicocido', label: 'Producto con cocción parcial' },
+  { value: 'otro', label: 'Otro' },
+];
