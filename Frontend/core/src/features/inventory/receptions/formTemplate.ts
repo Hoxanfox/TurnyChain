@@ -3,11 +3,12 @@ import { settingsAPI } from '../../settings/api/settingsAPI';
 /**
  * Plantilla del formato impreso de recepción. Los elementos se colocan en
  * milímetros sobre una hoja (por defecto A4: 210 x 297 mm) y se mueven con
- * drag & drop en el diseñador.
+ * drag & drop en el diseñador. Lo que se ve en la previsualización es lo que
+ * sale en el PDF.
  */
 export interface FormElement {
   id: string;
-  type: 'text' | 'image' | 'weighing' | 'line' | 'qr';
+  type: 'text' | 'image' | 'weighing' | 'line' | 'qr' | 'rect';
   x: number;
   y: number;
   w: number;
@@ -16,9 +17,11 @@ export interface FormElement {
   fontSize?: number;
   bold?: boolean;
   align?: 'left' | 'center' | 'right';
-  src?: string;   // imagen (dataURL) para type=image
-  label?: string; // rótulo del bloque de pesaje
-  slots?: number; // casillas del bloque de pesaje (1..10)
+  color?: string;   // color del texto/línea (#hex)
+  bg?: string;      // color de fondo (rect) o de cabecera (weighing)
+  src?: string;     // imagen (dataURL) para type=image
+  label?: string;   // rótulo del bloque de pesaje
+  slots?: number;   // casillas del bloque de pesaje (1..10)
 }
 
 export interface FormTemplate {
@@ -32,23 +35,41 @@ const TEMPLATE_KEY = 'reception_form_template';
 
 export const MAX_WEIGHING_SLOTS = 10;
 
-/** Plantilla por defecto: encabezado, logo, folio/fecha y un bloque de pesaje. */
+// Paleta del formato (sobria, con presencia).
+export const FORM_COLORS = {
+  ink: '#0f172a',      // tinta principal / banda oscura
+  accent: '#4f46e5',   // índigo de marca
+  soft: '#f8fafc',     // fondos suaves
+  stripe: '#f1f5f9',   // filas alternas
+  muted: '#64748b',    // textos secundarios
+};
+
+/** Plantilla por defecto con presencia visual: banda oscura, bloques con cabecera y filas alternas. */
 export function defaultFormTemplate(): FormTemplate {
   return {
     name: 'Formato de recepción',
     pageW: 210,
     pageH: 297,
     elements: [
-      { id: 'title', type: 'text', x: 60, y: 12, w: 90, h: 10, text: 'RECEPCIÓN DE MERCANCÍA', fontSize: 16, bold: true, align: 'center' },
-      { id: 'logo', type: 'image', x: 15, y: 10, w: 35, h: 20 },
-      { id: 'folio', type: 'text', x: 150, y: 12, w: 45, h: 8, text: 'FOLIO: {folio}', fontSize: 11, bold: true, align: 'right' },
-      { id: 'fecha', type: 'text', x: 150, y: 20, w: 45, h: 8, text: 'FECHA: {fecha}', fontSize: 10, align: 'right' },
-      { id: 'line1', type: 'line', x: 15, y: 34, w: 180, h: 0 },
-      { id: 'proveedor', type: 'text', x: 15, y: 40, w: 120, h: 8, text: 'Proveedor: ____________________________', fontSize: 10 },
-      { id: 'temp', type: 'text', x: 150, y: 40, w: 45, h: 8, text: 'Temp.: ______ °C', fontSize: 10 },
-      { id: 'weighing1', type: 'weighing', x: 15, y: 55, w: 180, h: 60, label: '{item:0}', slots: 10 },
-      { id: 'qr', type: 'qr', x: 168, y: 258, w: 27, h: 27 },
-      { id: 'firma', type: 'text', x: 15, y: 275, w: 80, h: 8, text: 'Firma quien recibe: ________________', fontSize: 10 },
+      // Banda de encabezado
+      { id: 'header-band', type: 'rect', x: 0, y: 0, w: 210, h: 32, bg: FORM_COLORS.ink },
+      { id: 'title', type: 'text', x: 14, y: 10, w: 110, h: 10, text: 'RECEPCIÓN DE MERCANCÍA', fontSize: 18, bold: true, color: '#ffffff', align: 'left' },
+      { id: 'subtitle', type: 'text', x: 14, y: 20, w: 110, h: 6, text: 'Control de bodega · pesajes por bolsa', fontSize: 9, color: '#94a3b8', align: 'left' },
+      { id: 'folio', type: 'text', x: 130, y: 10, w: 66, h: 8, text: '{folio}', fontSize: 13, bold: true, color: '#ffffff', align: 'right' },
+      { id: 'fecha', type: 'text', x: 130, y: 20, w: 66, h: 6, text: '{fecha}', fontSize: 9, color: '#cbd5e1', align: 'right' },
+
+      // Datos de la recepción
+      { id: 'proveedor', type: 'text', x: 14, y: 42, w: 120, h: 8, text: 'Proveedor: ____________________________', fontSize: 10, color: FORM_COLORS.ink },
+      { id: 'temp', type: 'text', x: 150, y: 42, w: 46, h: 8, text: 'Temp.: ______ °C', fontSize: 10, color: FORM_COLORS.ink, align: 'right' },
+      { id: 'line1', type: 'line', x: 14, y: 52, w: 182, h: 0, color: FORM_COLORS.muted },
+
+      // Bloque de pesaje (dinámico: se insertan los productos reales)
+      { id: 'weighing1', type: 'weighing', x: 14, y: 60, w: 182, h: 72, label: '{item:0}', slots: 10, bg: FORM_COLORS.accent },
+
+      // Pie
+      { id: 'qr', type: 'qr', x: 166, y: 246, w: 30, h: 30 },
+      { id: 'qr-note', type: 'text', x: 120, y: 278, w: 76, h: 6, text: 'Escanea para abrir en el celular', fontSize: 7, color: FORM_COLORS.muted, align: 'right' },
+      { id: 'firma', type: 'text', x: 14, y: 268, w: 110, h: 8, text: 'Firma quien recibe: ________________', fontSize: 10, color: FORM_COLORS.ink },
     ],
   };
 }

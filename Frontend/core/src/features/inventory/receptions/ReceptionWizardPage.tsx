@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../../app/store';
 import {
   receptionsAPI,
@@ -10,6 +9,7 @@ import {
 } from '../api/receptionsAPI';
 import { generateReceptionPDF } from './receptionPDF';
 import { loadFormTemplate, MAX_WEIGHING_SLOTS, type FormTemplate } from './formTemplate';
+import FormDesignerModal from './FormDesignerModal';
 
 type DraftWeighing = { weight_kg: number; label: string };
 type DraftItem = {
@@ -38,23 +38,35 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Anulada',
 };
 
+const STATUS_STYLE: Record<string, string> = {
+  draft: 'bg-amber-100 text-amber-700',
+  confirmed: 'bg-emerald-100 text-emerald-700',
+  cancelled: 'bg-red-100 text-red-600',
+};
+
+/**
+ * Recepción de mercancía con flujo por modales: crear recepción (con lectura
+ * de foto por IA local), diseñar el formato con drag & drop e imprimir N hojas
+ * con folio y QR. Todo el flujo se maneja en modales para una UI fluida.
+ */
 const ReceptionWizardPage: React.FC = () => {
   const token = useSelector((state: RootState) => state.auth.token);
-  const navigate = useNavigate();
 
   const [receptions, setReceptions] = useState<Reception[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [designerOpen, setDesignerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [supplier, setSupplier] = useState('');
   const [temperature, setTemperature] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [saving, setSaving] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detail, setDetail] = useState<Reception | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [copies, setCopies] = useState(1);
   const [printing, setPrinting] = useState(false);
-  const [analyzing, setAnalyzing] = useState(false);
 
   const loadReceptions = async () => {
     if (!token) return;
@@ -103,6 +115,10 @@ const ReceptionWizardPage: React.FC = () => {
 
   const itemTotal = (item: DraftItem): number =>
     item.weighings.reduce((sum, w) => sum + (Number(w.weight_kg) || 0), 0);
+
+  const itemNames = items
+    .map((it) => it.item_name.trim())
+    .filter((name) => name.length > 0);
 
   const buildPayload = () => ({
     supplier_name: supplier.trim(),
@@ -179,12 +195,12 @@ const ReceptionWizardPage: React.FC = () => {
       const payload = buildPayload();
       const created: Reception[] = [];
       for (let i = 0; i < Math.max(1, Math.min(copies, 30)); i++) {
-        const rec = await receptionsAPI.create(payload, token);
-        created.push(rec);
+        created.push(await receptionsAPI.create(payload, token));
       }
       await generateReceptionPDF(template, created);
       await loadReceptions();
       setPrintOpen(false);
+      setFormOpen(false);
     } catch (e: any) {
       setErrorMsg(e?.response?.data?.error || 'No se pudo generar el PDF.');
     } finally {
@@ -222,245 +238,284 @@ const ReceptionWizardPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">📥 Recepción de mercancía</h1>
-            <p className="text-sm text-slate-500">Registra pesajes, imprime formatos y controla las bolsas disponibles.</p>
-          </div>
-          <div className="flex gap-2">
+    <div className="min-h-screen bg-slate-50">
+      {/* Encabezado con presencia */}
+      <div className="bg-gradient-to-r from-slate-900 to-indigo-900 px-4 py-7 text-white sm:px-8">
+        <div className="mx-auto max-w-5xl">
+          <h1 className="text-2xl font-bold sm:text-3xl">📥 Recepción de mercancía</h1>
+          <p className="mt-1 max-w-2xl text-sm text-indigo-100">
+            Registra los pesajes, diseña el formato e imprime las hojas con folio y QR. Las bolsas quedan listas en bodega.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
             <button
-              onClick={() => navigate('/inventory/receptions/designer')}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              onClick={() => { resetForm(); setFormOpen(true); }}
+              className="rounded-xl bg-white px-5 py-2.5 text-sm font-bold text-indigo-900 shadow-md transition hover:bg-indigo-50"
+            >
+              + Nueva recepción
+            </button>
+            <button
+              onClick={() => setDesignerOpen(true)}
+              className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
               🎨 Diseñar formato
             </button>
             <button
-              onClick={() => setPrintOpen(true)}
-              className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+              onClick={() => { resetForm(); setFormOpen(true); setPrintOpen(true); }}
+              className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
-              🖨️ Imprimir formato
+              🖨️ Imprimir formatos
             </button>
           </div>
         </div>
+      </div>
 
+      <div className="mx-auto max-w-5xl p-4 sm:p-6">
         {errorMsg && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorMsg}</div>
         )}
 
-        {/* Formulario de recepción */}
-        <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-lg font-bold text-slate-900">
-            {editingId ? 'Editando recepción' : 'Nueva recepción'}
-          </h2>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label className="text-xs font-semibold text-slate-500">
-              Proveedor
-              <input
-                value={supplier}
-                onChange={(e) => setSupplier(e.target.value)}
-                placeholder="Nombre del proveedor"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
-              />
-            </label>
-            <label className="text-xs font-semibold text-slate-500">
-              Temperatura (°C)
-              <input
-                value={temperature}
-                onChange={(e) => setTemperature(e.target.value)}
-                placeholder="Ej: 4.5"
-                inputMode="decimal"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
-              />
-            </label>
-            <label className="text-xs font-semibold text-slate-500">
-              Observaciones
-              <input
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Opcional"
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
-              />
-            </label>
-          </div>
-
-          {/* Lectura de foto con modelo local */}
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 ${analyzing ? 'opacity-60' : ''}`}>
-              📷 {analyzing ? 'Leyendo foto…' : 'Leer foto (IA local)'}
-              <input type="file" accept="image/*" className="hidden" onChange={handleAnalyzePhoto} disabled={analyzing} />
-            </label>
-            <span className="text-xs text-slate-500">
-              Precarga los pesos desde una foto de báscula, ticket o planilla marcada.
-            </span>
-          </div>
-
-          {/* Productos y pesajes */}
-          <div className="mt-5 space-y-4">
-            {items.map((item, index) => (
-              <div key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="min-w-40 flex-1 text-xs font-semibold text-slate-500">
-                    Producto
-                    <input
-                      value={item.item_name}
-                      onChange={(e) => updateItem(index, { item_name: e.target.value })}
-                      placeholder="Ej: Carne de cerdo"
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="text-xs font-semibold text-slate-500">
-                    Tipo
-                    <select
-                      value={item.item_type}
-                      onChange={(e) => updateItem(index, { item_type: e.target.value })}
-                      className="mt-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
-                    >
-                      {RECEPTION_ITEM_TYPES.map((t) => (
-                        <option key={t.value} value={t.value}>{t.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                    <span className="text-xs text-slate-500">Total: </span>
-                    <strong>{itemTotal(item).toFixed(3)} kg</strong>
-                  </div>
-                  <button
-                    onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
-                    className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-red-600 hover:bg-red-50"
-                  >
-                    Quitar
-                  </button>
-                </div>
-
-                {/* Casillas de pesaje (hasta 10) */}
-                <div className="mt-3 space-y-1.5">
-                  {item.weighings.map((w, wIndex) => (
-                    <div key={wIndex} className="flex items-center gap-2">
-                      <span className="w-6 text-center text-xs font-bold text-slate-400">{wIndex + 1}.</span>
-                      <input
-                        value={w.label}
-                        onChange={(e) => updateWeighing(index, wIndex, { label: e.target.value })}
-                        placeholder="Etiqueta (opcional)"
-                        className="w-40 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-                      />
-                      <input
-                        value={w.weight_kg || ''}
-                        onChange={(e) => updateWeighing(index, wIndex, { weight_kg: Number(e.target.value) })}
-                        placeholder="Peso kg"
-                        inputMode="decimal"
-                        className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
-                      />
-                      <button
-                        onClick={() => setItems((prev) => prev.map((it, i) => i === index
-                          ? { ...it, weighings: it.weighings.filter((_, j) => j !== wIndex) }
-                          : it))}
-                        className="text-xs text-red-500 hover:underline"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                  {item.weighings.length < MAX_WEIGHING_SLOTS && (
-                    <button
-                      onClick={() => addWeighing(index)}
-                      className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
-                    >
-                      + Agregar pesaje ({item.weighings.length}/{MAX_WEIGHING_SLOTS})
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-
-            <button
-              onClick={() => setItems((prev) => [...prev, emptyItem()])}
-              className="w-full rounded-xl border border-dashed border-slate-300 py-3 text-sm font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
-            >
-              + Agregar producto
-            </button>
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-2">
-            <button
-              onClick={handleSaveAndContinue}
-              disabled={saving}
-              className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {saving ? 'Guardando…' : 'Guardar borrador'}
-            </button>
-            {editingId && (
-              <button
-                onClick={resetForm}
-                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                Nueva
-              </button>
-            )}
-          </div>
-        </div>
-
         {/* Listado */}
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <h2 className="border-b border-slate-100 px-5 py-4 text-lg font-bold text-slate-900">Recepciones</h2>
-          {receptions.length === 0 ? (
-            <p className="px-5 py-6 text-sm text-slate-400">Aún no hay recepciones registradas.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100">
-              {receptions.map((rec) => (
-                <li key={rec.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <h2 className="mb-3 text-lg font-bold text-slate-900">Recepciones registradas</h2>
+        {receptions.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <p className="text-4xl">📦</p>
+            <p className="mt-2 text-sm text-slate-500">Aún no hay recepciones. Crea la primera con “+ Nueva recepción”.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {receptions.map((rec) => (
+              <div key={rec.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-bold text-slate-900">{rec.folio}</p>
+                    <p className="text-base font-bold text-slate-900">{rec.folio}</p>
                     <p className="text-xs text-slate-500">
                       {fmtFecha(rec.created_at)} · {rec.supplier_name || 'sin proveedor'} · {rec.received_by_name}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                      rec.status === 'confirmed' ? 'bg-emerald-100 text-emerald-700'
-                        : rec.status === 'cancelled' ? 'bg-red-100 text-red-600'
-                          : 'bg-amber-100 text-amber-700'
-                    }`}>
-                      {STATUS_LABEL[rec.status] ?? rec.status}
-                    </span>
-                    <button
-                      onClick={async () => {
-                        if (!token) return;
-                        setDetail(await receptionsAPI.get(rec.id, token));
-                      }}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                    >
-                      Ver
-                    </button>
-                    {rec.status === 'draft' && (
-                      <>
-                        <button
-                          onClick={() => handleConfirm(rec.id)}
-                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                        >
-                          Confirmar
-                        </button>
-                        <button
-                          onClick={() => handleCancel(rec.id)}
-                          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
-                        >
-                          Anular
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLE[rec.status] ?? ''}`}>
+                    {STATUS_LABEL[rec.status] ?? rec.status}
+                  </span>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    onClick={async () => {
+                      if (!token) return;
+                      setDetail(await receptionsAPI.get(rec.id, token));
+                    }}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    Ver detalle
+                  </button>
+                  {rec.status === 'draft' && (
+                    <>
+                      <button
+                        onClick={() => handleConfirm(rec.id)}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        onClick={() => handleCancel(rec.id)}
+                        className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                      >
+                        Anular
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Modal: formulario de recepción */}
+      {formOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 p-2 backdrop-blur-[2px] sm:p-4">
+          <div className="flex max-h-[95vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {editingId ? 'Editando recepción' : 'Nueva recepción'}
+                </h2>
+                <p className="text-xs text-slate-500">Productos, pesajes y lectura de foto.</p>
+              </div>
+              <button
+                onClick={() => setFormOpen(false)}
+                className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Cerrar"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Datos */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="text-xs font-semibold text-slate-500">
+                  Proveedor
+                  <input
+                    value={supplier}
+                    onChange={(e) => setSupplier(e.target.value)}
+                    placeholder="Nombre del proveedor"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-500">
+                  Temperatura (°C)
+                  <input
+                    value={temperature}
+                    onChange={(e) => setTemperature(e.target.value)}
+                    placeholder="Ej: 4.5"
+                    inputMode="decimal"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-500">
+                  Observaciones
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Opcional"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+                  />
+                </label>
+              </div>
+
+              {/* Lectura de foto */}
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+                <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 ${analyzing ? 'opacity-60' : ''}`}>
+                  📷 {analyzing ? 'Leyendo foto…' : 'Leer foto (IA local)'}
+                  <input type="file" accept="image/*" className="hidden" onChange={handleAnalyzePhoto} disabled={analyzing} />
+                </label>
+                <p className="text-xs text-indigo-700">
+                  Precarga los pesos desde una foto de báscula, ticket o planilla marcada.
+                </p>
+              </div>
+
+              {/* Productos y pesajes */}
+              <div className="space-y-4">
+                {items.map((item, index) => (
+                  <div key={index} className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="flex flex-wrap items-end gap-3 bg-slate-50 px-4 py-3">
+                      <label className="min-w-40 flex-1 text-xs font-semibold text-slate-500">
+                        Producto
+                        <input
+                          value={item.item_name}
+                          onChange={(e) => updateItem(index, { item_name: e.target.value })}
+                          placeholder="Ej: Carne de cerdo"
+                          className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                        />
+                      </label>
+                      <label className="text-xs font-semibold text-slate-500">
+                        Tipo
+                        <select
+                          value={item.item_type}
+                          onChange={(e) => updateItem(index, { item_type: e.target.value })}
+                          className="mt-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                        >
+                          {RECEPTION_ITEM_TYPES.map((t) => (
+                            <option key={t.value} value={t.value}>{t.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                        <span className="text-xs text-slate-500">Total: </span>
+                        <strong>{itemTotal(item).toFixed(3)} kg</strong>
+                      </div>
+                      <button
+                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
+                        className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+
+                    {/* Casillas de pesaje (hasta 10) */}
+                    <div className="space-y-1.5 p-4">
+                      {item.weighings.map((w, wIndex) => (
+                        <div key={wIndex} className="flex items-center gap-2">
+                          <span className="w-6 text-center text-xs font-bold text-slate-400">{wIndex + 1}.</span>
+                          <input
+                            value={w.label}
+                            onChange={(e) => updateWeighing(index, wIndex, { label: e.target.value })}
+                            placeholder="Etiqueta (opcional)"
+                            className="w-40 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                          />
+                          <input
+                            value={w.weight_kg || ''}
+                            onChange={(e) => updateWeighing(index, wIndex, { weight_kg: Number(e.target.value) })}
+                            placeholder="Peso kg"
+                            inputMode="decimal"
+                            className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                          />
+                          <button
+                            onClick={() => setItems((prev) => prev.map((it, i) => i === index
+                              ? { ...it, weighings: it.weighings.filter((_, j) => j !== wIndex) }
+                              : it))}
+                            className="text-xs text-red-500 hover:underline"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      {item.weighings.length < MAX_WEIGHING_SLOTS && (
+                        <button
+                          onClick={() => addWeighing(index)}
+                          className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+                        >
+                          + Agregar pesaje ({item.weighings.length}/{MAX_WEIGHING_SLOTS})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                <button
+                  onClick={() => setItems((prev) => [...prev, emptyItem()])}
+                  className="w-full rounded-xl border border-dashed border-slate-300 py-3 text-sm font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+                >
+                  + Agregar producto
+                </button>
+              </div>
+            </div>
+
+            {/* Footer del modal */}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4">
+              <button
+                onClick={() => setFormOpen(false)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cerrar
+              </button>
+              <button
+                onClick={handleSaveAndContinue}
+                disabled={saving}
+                className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {saving ? 'Guardando…' : 'Guardar borrador'}
+              </button>
+              <button
+                onClick={() => setPrintOpen(true)}
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+              >
+                🖨️ Imprimir formato
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: diseñador del formato (productos dinámicos incluidos) */}
+      <FormDesignerModal
+        open={designerOpen}
+        itemNames={itemNames}
+        onClose={() => setDesignerOpen(false)}
+      />
 
       {/* Modal: imprimir formatos */}
       {printOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h3 className="text-lg font-bold text-slate-900">Imprimir formato</h3>
             <p className="mt-1 text-sm text-slate-500">
@@ -496,7 +551,7 @@ const ReceptionWizardPage: React.FC = () => {
 
       {/* Modal: detalle */}
       {detail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 p-4">
           <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between">
               <div>
