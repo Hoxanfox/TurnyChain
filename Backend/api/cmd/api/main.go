@@ -103,6 +103,7 @@ func main() {
 	StartBlockchainWorker(orderRepo, blockchainService)
 	tableRepo := repository.NewTableRepository(db)
 	categoryRepo := repository.NewCategoryRepository(db)
+	receptionRepo := repository.NewReceptionRepository(db)
 	ingredientRepo := repository.NewIngredientRepository(db)
 	accompanimentRepo := repository.NewAccompanimentRepository(db)
 	stationRepo := repository.NewStationRepository(db)
@@ -137,6 +138,7 @@ func main() {
 	supplierInvoiceService := service.NewSupplierInvoiceService(supplierInvoiceRepo)
 	tableService := service.NewTableService(tableRepo)
 	categoryService := service.NewCategoryService(categoryRepo)
+	receptionService := service.NewReceptionService(receptionRepo)
 	ingredientService := service.NewIngredientService(ingredientRepo)
 	accompanimentService := service.NewAccompanimentService(accompanimentRepo)
 	stationService := service.NewStationService(stationRepo)
@@ -162,6 +164,7 @@ func main() {
 	supplierInvoiceHandler := handler.NewSupplierInvoiceHandler(supplierInvoiceService)
 	tableHandler := handler.NewTableHandler(tableService)
 	categoryHandler := handler.NewCategoryHandler(categoryService)
+	receptionHandler := handler.NewReceptionHandler(receptionService)
 	ingredientHandler := handler.NewIngredientHandler(ingredientService)
 	accompanimentHandler := handler.NewAccompanimentHandler(accompanimentService)
 	wsHandler := handler.NewWebSocketHandler(wsHub, sessionRepo)
@@ -249,7 +252,7 @@ func main() {
 	app.Static("/api/static", uploadsDir)
 
 	// Setup router and pass the cash register repository to setup the middleware
-	router.SetupRoutes(app, authHandler, userHandler, menuHandler, orderHandler, invoiceHandler, inventoryReceiptHandler, supplierInvoiceHandler, tableHandler, categoryHandler, ingredientHandler, accompanimentHandler, wsHandler, stationHandler, printerHandler, kitchenTicketHandler, backupHandler, cashRegisterHandler, settingHandler, bankTransferHandler, sessionRepo, cashRegisterRepo, employeeHandler, attendanceHandler, stockHandler)
+	router.SetupRoutes(app, authHandler, userHandler, menuHandler, orderHandler, invoiceHandler, inventoryReceiptHandler, supplierInvoiceHandler, tableHandler, categoryHandler, ingredientHandler, accompanimentHandler, wsHandler, stationHandler, printerHandler, kitchenTicketHandler, backupHandler, cashRegisterHandler, settingHandler, bankTransferHandler, sessionRepo, cashRegisterRepo, employeeHandler, attendanceHandler, stockHandler, receptionHandler)
 
 	// Alias explícitos para compatibilidad de rutas de impresión de cocina.
 	app.Post("/api/orders/:orderId/kitchen-tickets/print/caja", middleware.Protected(sessionRepo), kitchenTicketHandler.PrintGlobalCashTicket)
@@ -685,8 +688,59 @@ func applyInventoryReceiptMigrations(db *sql.DB) error {
 			updated_at timestamptz NOT NULL DEFAULT now(),
 			PRIMARY KEY (item_name, unit)
 		)`,
+		`CREATE TABLE IF NOT EXISTS receptions (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			folio varchar(20) UNIQUE NOT NULL,
+			status varchar(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed', 'cancelled')),
+			received_by uuid NOT NULL REFERENCES users(id),
+			supplier_name varchar(255) NOT NULL DEFAULT '',
+			temperature_c numeric(5, 2) NULL,
+			photo_url text NOT NULL DEFAULT '',
+			notes text NULL,
+			created_at timestamptz NOT NULL DEFAULT now(),
+			confirmed_at timestamptz NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS reception_items (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			reception_id uuid NOT NULL REFERENCES receptions(id) ON DELETE CASCADE,
+			item_name varchar(255) NOT NULL,
+			item_type varchar(30) NOT NULL DEFAULT 'otro',
+			bag_count integer NOT NULL DEFAULT 0 CHECK (bag_count >= 0),
+			total_weight_kg numeric(12, 3) NOT NULL DEFAULT 0 CHECK (total_weight_kg >= 0),
+			notes text NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS reception_weighings (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			item_id uuid NOT NULL REFERENCES reception_items(id) ON DELETE CASCADE,
+			seq integer NOT NULL,
+			weight_kg numeric(10, 3) NOT NULL CHECK (weight_kg > 0),
+			label varchar(60) NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE IF NOT EXISTS stock_bags (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			reception_id uuid NULL REFERENCES receptions(id) ON DELETE SET NULL,
+			item_name varchar(255) NOT NULL,
+			item_type varchar(30) NOT NULL DEFAULT 'otro',
+			weight_kg numeric(10, 3) NOT NULL CHECK (weight_kg > 0),
+			lot varchar(60) NOT NULL DEFAULT '',
+			status varchar(20) NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'reserved', 'used', 'waste')),
+			created_at timestamptz NOT NULL DEFAULT now(),
+			updated_at timestamptz NOT NULL DEFAULT now()
+		)`,
+		`CREATE TABLE IF NOT EXISTS stock_movements (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			bag_id uuid NULL REFERENCES stock_bags(id) ON DELETE SET NULL,
+			movement varchar(20) NOT NULL CHECK (movement IN ('in', 'out', 'waste', 'adjust')),
+			weight_kg numeric(10, 3) NOT NULL,
+			reason varchar(255) NOT NULL DEFAULT '',
+			created_by uuid NULL REFERENCES users(id),
+			created_at timestamptz NOT NULL DEFAULT now()
+		)`,
 		`CREATE INDEX IF NOT EXISTS inventory_receipts_created_at_idx ON inventory_receipts (created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS inventory_receipt_lines_receipt_id_idx ON inventory_receipt_lines (receipt_id)`,
+		`CREATE INDEX IF NOT EXISTS reception_items_reception_id_idx ON reception_items (reception_id)`,
+		`CREATE INDEX IF NOT EXISTS reception_weighings_item_id_idx ON reception_weighings (item_id)`,
+		`CREATE INDEX IF NOT EXISTS stock_bags_status_idx ON stock_bags (status)`,
 		`DO $$
 		DECLARE
 			column_exists boolean;

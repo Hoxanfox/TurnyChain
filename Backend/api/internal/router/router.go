@@ -11,7 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *handler.UserHandler, menuHandler *handler.MenuHandler, orderHandler *handler.OrderHandler, invoiceHandler *handler.InvoiceHandler, inventoryReceiptHandler *handler.InventoryReceiptHandler, supplierInvoiceHandler *handler.SupplierInvoiceHandler, tableHandler *handler.TableHandler, categoryHandler *handler.CategoryHandler, ingredientHandler *handler.IngredientHandler, accompanimentHandler *handler.AccompanimentHandler, wsHandler *handler.WebSocketHandler, stationHandler *handler.StationHandler, printerHandler *handler.PrinterHandler, kitchenTicketHandler *handler.KitchenTicketHandler, backupHandler *handler.BackupHandler, cashRegisterHandler *handler.CashRegisterHandler, settingHandler *handler.SettingHandler, bankTransferHandler *handler.BankTransferHandler, sessionRepo repository.SessionRepository, cashRegisterRepo repository.CashRegisterRepository, employeeHandler *handler.EmployeeHandler, attendanceHandler *handler.AttendanceHandler, stockHandler *handler.StockHandler) {
+func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *handler.UserHandler, menuHandler *handler.MenuHandler, orderHandler *handler.OrderHandler, invoiceHandler *handler.InvoiceHandler, inventoryReceiptHandler *handler.InventoryReceiptHandler, supplierInvoiceHandler *handler.SupplierInvoiceHandler, tableHandler *handler.TableHandler, categoryHandler *handler.CategoryHandler, ingredientHandler *handler.IngredientHandler, accompanimentHandler *handler.AccompanimentHandler, wsHandler *handler.WebSocketHandler, stationHandler *handler.StationHandler, printerHandler *handler.PrinterHandler, kitchenTicketHandler *handler.KitchenTicketHandler, backupHandler *handler.BackupHandler, cashRegisterHandler *handler.CashRegisterHandler, settingHandler *handler.SettingHandler, bankTransferHandler *handler.BankTransferHandler, sessionRepo repository.SessionRepository, cashRegisterRepo repository.CashRegisterRepository, employeeHandler *handler.EmployeeHandler, attendanceHandler *handler.AttendanceHandler, stockHandler *handler.StockHandler, receptionHandler *handler.ReceptionHandler) {
 	// Ruta pública para WebSockets
 	app.Get("/ws", websocket.New(wsHandler.HandleConnection))
 
@@ -115,6 +115,17 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	inventoryReceipts := inventory.Group("/receipts")
 	inventoryReceipts.Get("/", inventoryReceiptHandler.GetAll)
 	inventoryReceipts.Post("/", middleware.RequireRole("mesero", "cajero", "gerente", "admin"), inventoryReceiptHandler.Create)
+
+	// Recepción de mercancía (pesajes, bolsas y existencias de bodega)
+	receptions := protected.Group("/receptions")
+	receptions.Post("/", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Create)
+	receptions.Get("/", receptionHandler.List)
+	receptions.Get("/:id", receptionHandler.Get)
+	receptions.Put("/:id", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Update)
+	receptions.Post("/:id/confirm", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Confirm)
+	receptions.Post("/:id/cancel", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Cancel)
+	inventory.Get("/bags", receptionHandler.ListBags)
+	inventory.Post("/bags/:id/movement", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.BagMovement)
 
 	// Cuentas por pagar: gestión exclusiva de gerente y administración.
 	supplierInvoices := protected.Group("/supplier-invoices", middleware.RequireRole("gerente", "admin"))
