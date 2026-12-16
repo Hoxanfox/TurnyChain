@@ -54,6 +54,7 @@ const ReceptionWizardPage: React.FC = () => {
   const [printOpen, setPrintOpen] = useState(false);
   const [copies, setCopies] = useState(1);
   const [printing, setPrinting] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
 
   const loadReceptions = async () => {
     if (!token) return;
@@ -191,6 +192,35 @@ const ReceptionWizardPage: React.FC = () => {
     }
   };
 
+  // Lectura de foto con el modelo de visión LOCAL: precarga los pesos que
+  // encuentra en la foto (báscula, ticket o planilla) como un producto nuevo.
+  const handleAnalyzePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setAnalyzing(true);
+    setErrorMsg(null);
+    try {
+      const analysis = await receptionsAPI.analyzePhoto(file, token);
+      if (analysis.weighings.length === 0) {
+        setErrorMsg('La foto se leyó pero no se encontraron pesos claros. Regístralos a mano.');
+      } else {
+        setItems((prev) => [...prev, {
+          item_name: 'Lectura de foto',
+          item_type: 'otro',
+          bag_count: analysis.weighings.length,
+          total_weight_kg: analysis.total_kg,
+          notes: analysis.raw_text ? `Leído de la foto: ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}` : '',
+          weighings: analysis.weighings.map((w) => ({ weight_kg: w.weight_kg, label: w.label ?? '' })),
+        }]);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.response?.data?.error || 'No se pudo analizar la foto (¿servicio OCR activo?).');
+    } finally {
+      setAnalyzing(false);
+      e.target.value = '';
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-5xl">
@@ -254,6 +284,17 @@ const ReceptionWizardPage: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
               />
             </label>
+          </div>
+
+          {/* Lectura de foto con modelo local */}
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 ${analyzing ? 'opacity-60' : ''}`}>
+              📷 {analyzing ? 'Leyendo foto…' : 'Leer foto (IA local)'}
+              <input type="file" accept="image/*" className="hidden" onChange={handleAnalyzePhoto} disabled={analyzing} />
+            </label>
+            <span className="text-xs text-slate-500">
+              Precarga los pesos desde una foto de báscula, ticket o planilla marcada.
+            </span>
           </div>
 
           {/* Productos y pesajes */}

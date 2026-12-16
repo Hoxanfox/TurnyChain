@@ -11,10 +11,11 @@ import (
 
 type ReceptionHandler struct {
 	service service.ReceptionService
+	vision  service.VisionService
 }
 
-func NewReceptionHandler(s service.ReceptionService) *ReceptionHandler {
-	return &ReceptionHandler{service: s}
+func NewReceptionHandler(s service.ReceptionService, v service.VisionService) *ReceptionHandler {
+	return &ReceptionHandler{service: s, vision: v}
 }
 
 // ---------------------------------------------------------------------------
@@ -209,4 +210,28 @@ func (h *ReceptionHandler) BagMovement(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// AnalyzePhoto lee una foto con el modelo de visión LOCAL (sin APIs pagas) y
+// devuelve los pesos detectados para precargar la recepción.
+func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
+	file, err := c.FormFile("photo")
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Photo file is required"})
+	}
+	if file.Size > 15*1024*1024 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "La foto supera los 15 MB"})
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "No se pudo leer la foto"})
+	}
+	defer src.Close()
+
+	analysis, err := h.vision.AnalyzePhoto(file.Filename, src)
+	if err != nil {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(analysis)
 }

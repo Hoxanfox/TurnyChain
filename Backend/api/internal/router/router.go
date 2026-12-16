@@ -124,6 +124,7 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	receptions.Put("/:id", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Update)
 	receptions.Post("/:id/confirm", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Confirm)
 	receptions.Post("/:id/cancel", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Cancel)
+	receptions.Post("/analyze-photo", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.AnalyzePhoto)
 	inventory.Get("/bags", receptionHandler.ListBags)
 	inventory.Post("/bags/:id/movement", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.BagMovement)
 

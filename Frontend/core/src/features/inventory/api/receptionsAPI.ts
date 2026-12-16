@@ -34,6 +34,12 @@ export interface Reception {
   items: ReceptionItem[];
 }
 
+export interface PhotoAnalysis {
+  raw_text: string;
+  weighings: { weight_kg: number; label?: string }[];
+  total_kg: number;
+}
+
 export interface StockBag {
   id: string;
   reception_id?: string;
@@ -78,6 +84,14 @@ export const receptionsAPI = {
   },
   bagMovement: async (id: string, action: 'reservar' | 'usar' | 'merma' | 'devolver', reason: string, token: string): Promise<void> => {
     await axios.post(`${API_URL}/inventory/bags/${id}/movement`, { action, reason }, auth(token));
+  },
+  analyzePhoto: async (file: File, token: string): Promise<PhotoAnalysis> => {
+    const formData = new FormData();
+    formData.append('photo', file);
+    const response = await axios.post<PhotoAnalysis>(`${API_URL}/receptions/analyze-photo`, formData, {
+      headers: { ...auth(token).headers, 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
   },
 };
 
