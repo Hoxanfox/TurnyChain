@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import type { FormTemplate } from './formTemplate';
-import { MAX_WEIGHING_SLOTS } from './formTemplate';
+import { FORM_COLORS, MAX_WEIGHING_SLOTS } from './formTemplate';
 import type { Reception } from '../api/receptionsAPI';
 
 /**
@@ -27,6 +27,13 @@ function interpolate(text: string, rec: Reception): string {
     .replace(/\{item:(\d+)\}/g, (_m, idx) => rec.items[Number(idx)]?.item_name ?? '');
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = (hex || '#000000').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
 export async function generateReceptionPDF(template: FormTemplate, receptions: Reception[]): Promise<void> {
   const doc = new jsPDF({ unit: 'mm', format: [template.pageW, template.pageH] });
 
@@ -44,22 +51,35 @@ export async function generateReceptionPDF(template: FormTemplate, receptions: R
 async function renderPage(doc: jsPDF, t: FormTemplate, rec: Reception, pageIndex: number): Promise<void> {
   for (const el of t.elements) {
     switch (el.type) {
+      case 'rect': {
+        const [r, g, b] = hexToRgb(el.bg ?? FORM_COLORS.soft);
+        doc.setFillColor(r, g, b);
+        doc.rect(el.x, el.y, el.w, el.h || 6, 'F');
+        break;
+      }
+
       case 'text': {
         const raw = interpolate(el.text ?? '', rec);
-        // En hojas en blanco, si no hay producto N se dejan casillas libres.
         const text = raw.replace(/\{item:\d+\}/g, '');
+        const [r, g, b] = hexToRgb(el.color ?? FORM_COLORS.ink);
+        doc.setTextColor(r, g, b);
         doc.setFontSize(el.fontSize ?? 10);
         doc.setFont('helvetica', el.bold ? 'bold' : 'normal');
         const align = el.align ?? 'left';
         const x = align === 'center' ? el.x + el.w / 2 : align === 'right' ? el.x + el.w : el.x;
         doc.text(text, x, el.y + (el.fontSize ?? 10) * 0.36, { align, maxWidth: el.w });
+        doc.setTextColor(0);
         break;
       }
 
-      case 'line':
+      case 'line': {
+        const [r, g, b] = hexToRgb(el.color ?? FORM_COLORS.muted);
+        doc.setDrawColor(r, g, b);
         doc.setLineWidth(0.3);
         doc.line(el.x, el.y, el.x + el.w, el.y + el.h);
+        doc.setDrawColor(0);
         break;
+      }
 
       case 'image':
         if (el.src) {
@@ -80,22 +100,38 @@ async function renderPage(doc: jsPDF, t: FormTemplate, rec: Reception, pageIndex
       }
 
       case 'weighing': {
-        const label = interpolate(el.label ?? 'Pesaje', rec).replace(/\{item:\d+\}/g, '');
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(el.fontSize ?? 10);
-        doc.text(label || 'Pesaje', el.x, el.y + 4);
-
+        const label = interpolate(el.label ?? 'Pesaje', rec).replace(/\{item:\d+\}/g, '') || 'Pesaje';
         const slots = Math.min(Math.max(el.slots ?? 5, 1), MAX_WEIGHING_SLOTS);
-        const rowH = Math.max((el.h - 8) / slots, 6);
+        const headerH = 7;
+        const rowH = Math.max((el.h - headerH) / slots, 6);
+
+        // Cabecera del bloque (con color).
+        const [br, bg, bb] = hexToRgb(el.bg ?? FORM_COLORS.accent);
+        doc.setFillColor(br, bg, bb);
+        doc.rect(el.x, el.y, el.w, headerH, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text(label, el.x + 3, el.y + headerH / 2 + 1.2);
+
+        // Filas numeradas con sombreado alterno.
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
         for (let s = 1; s <= slots; s++) {
-          const ry = el.y + 8 + (s - 1) * rowH;
-          doc.setLineWidth(0.2);
+          const ry = el.y + headerH + (s - 1) * rowH;
+          if (s % 2 === 0) {
+            const [sr, sg, sb] = hexToRgb(FORM_COLORS.stripe);
+            doc.setFillColor(sr, sg, sb);
+            doc.rect(el.x, ry, el.w, rowH, 'F');
+          }
+          doc.setDrawColor(203, 213, 225);
+          doc.setLineWidth(0.15);
           doc.rect(el.x, ry, el.w, rowH);
+          doc.setTextColor(100, 116, 139);
           doc.text(`${s}.`, el.x + 2, ry + rowH / 2 + 1.2);
           doc.text('kg ______________', el.x + el.w - 42, ry + rowH / 2 + 1.2);
         }
+        doc.setTextColor(0);
         break;
       }
     }
@@ -104,7 +140,7 @@ async function renderPage(doc: jsPDF, t: FormTemplate, rec: Reception, pageIndex
   // Número de hoja discreto abajo a la izquierda.
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(130);
-  doc.text(`${rec.folio} · hoja ${pageIndex + 1}`, 15, t.pageH - 6);
+  doc.setTextColor(148, 163, 184);
+  doc.text(`${rec.folio} · hoja ${pageIndex + 1}`, 14, t.pageH - 6);
   doc.setTextColor(0);
 }
