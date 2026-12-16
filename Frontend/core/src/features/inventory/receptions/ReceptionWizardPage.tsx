@@ -1,0 +1,489 @@
+import React, { useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
+import type { RootState } from '../../../app/store';
+import {
+  receptionsAPI,
+  RECEPTION_ITEM_TYPES,
+  type Reception,
+  type ReceptionItem,
+} from '../api/receptionsAPI';
+import { generateReceptionPDF } from './receptionPDF';
+import { loadFormTemplate, MAX_WEIGHING_SLOTS, type FormTemplate } from './formTemplate';
+
+type DraftWeighing = { weight_kg: number; label: string };
+type DraftItem = {
+  item_name: string;
+  item_type: string;
+  bag_count: number;
+  total_weight_kg: number;
+  notes: string;
+  weighings: DraftWeighing[];
+};
+
+const emptyItem = (): DraftItem => ({
+  item_name: '',
+  item_type: 'carne_cruda',
+  bag_count: 0,
+  total_weight_kg: 0,
+  notes: '',
+  weighings: [],
+});
+
+const fmtFecha = (iso: string) => new Date(iso).toLocaleString('es-CO');
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: 'Borrador',
+  confirmed: 'Confirmada',
+  cancelled: 'Anulada',
+};
+
+const ReceptionWizardPage: React.FC = () => {
+  const token = useSelector((state: RootState) => state.auth.token);
+  const navigate = useNavigate();
+
+  const [receptions, setReceptions] = useState<Reception[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [supplier, setSupplier] = useState('');
+  const [temperature, setTemperature] = useState('');
+  const [notes, setNotes] = useState('');
+  const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Reception | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [copies, setCopies] = useState(1);
+  const [printing, setPrinting] = useState(false);
+
+  const loadReceptions = async () => {
+    if (!token) return;
+    try {
+      const result = await receptionsAPI.list(token);
+      setReceptions(result.data);
+    } catch {
+      setErrorMsg('No se pudieron cargar las recepciones.');
+    }
+  };
+
+  useEffect(() => {
+    void loadReceptions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setSupplier('');
+    setTemperature('');
+    setNotes('');
+    setItems([emptyItem()]);
+    setErrorMsg(null);
+  };
+
+  const updateItem = (index: number, patch: Partial<DraftItem>) => {
+    setItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
+  };
+
+  const addWeighing = (index: number) => {
+    setItems((prev) => prev.map((it, i) => {
+      if (i !== index || it.weighings.length >= MAX_WEIGHING_SLOTS) return it;
+      return { ...it, weighings: [...it.weighings, { weight_kg: 0, label: '' }] };
+    }));
+  };
+
+  const updateWeighing = (itemIndex: number, wIndex: number, patch: Partial<DraftWeighing>) => {
+    setItems((prev) => prev.map((it, i) => {
+      if (i !== itemIndex) return it;
+      return {
+        ...it,
+        weighings: it.weighings.map((w, j) => (j === wIndex ? { ...w, ...patch } : w)),
+      };
+    }));
+  };
+
+  const itemTotal = (item: DraftItem): number =>
+    item.weighings.reduce((sum, w) => sum + (Number(w.weight_kg) || 0), 0);
+
+  const buildPayload = () => ({
+    supplier_name: supplier.trim(),
+    temperature_c: temperature.trim() ? Number(temperature) : null,
+    notes: notes.trim(),
+    items: items
+      .filter((it) => it.item_name.trim())
+      .map((it) => ({
+        item_name: it.item_name.trim(),
+        item_type: it.item_type,
+        bag_count: it.bag_count || it.weighings.length,
+        total_weight_kg: itemTotal(it) || it.total_weight_kg,
+        notes: it.notes,
+        weighings: it.weighings
+          .filter((w) => Number(w.weight_kg) > 0)
+          .map((w) => ({ weight_kg: Number(w.weight_kg), label: w.label })),
+      })),
+  });
+
+  const handleSave = async (): Promise<Reception | null> => {
+    if (!token) return null;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const payload = buildPayload();
+      const rec = editingId
+        ? await receptionsAPI.update(editingId, payload, token)
+        : await receptionsAPI.create(payload, token);
+      await loadReceptions();
+      return rec;
+    } catch (e: any) {
+      setErrorMsg(e?.response?.data?.error || 'No se pudo guardar la recepción.');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveAndContinue = async () => {
+    const rec = await handleSave();
+    if (rec) setEditingId(rec.id);
+  };
+
+  const handleConfirm = async (id: string) => {
+    if (!token || !window.confirm('¿Confirmar la recepción? Se crearán las bolsas en el inventario.')) return;
+    try {
+      await receptionsAPI.confirm(id, token);
+      await loadReceptions();
+      setDetail(null);
+    } catch (e: any) {
+      setErrorMsg(e?.response?.data?.error || 'No se pudo confirmar.');
+    }
+  };
+
+  const handleCancel = async (id: string) => {
+    if (!token || !window.confirm('¿Anular esta recepción?')) return;
+    try {
+      await receptionsAPI.cancel(id, token);
+      await loadReceptions();
+      setDetail(null);
+    } catch {
+      setErrorMsg('No se pudo anular.');
+    }
+  };
+
+  // Imprimir: crea N borradores (uno por hoja, cada uno con su folio + QR) y
+  // genera el PDF con la plantilla del diseñador.
+  const handlePrint = async () => {
+    if (!token) return;
+    setPrinting(true);
+    setErrorMsg(null);
+    try {
+      const template: FormTemplate = await loadFormTemplate();
+      const payload = buildPayload();
+      const created: Reception[] = [];
+      for (let i = 0; i < Math.max(1, Math.min(copies, 30)); i++) {
+        const rec = await receptionsAPI.create(payload, token);
+        created.push(rec);
+      }
+      await generateReceptionPDF(template, created);
+      await loadReceptions();
+      setPrintOpen(false);
+    } catch (e: any) {
+      setErrorMsg(e?.response?.data?.error || 'No se pudo generar el PDF.');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-6">
+      <div className="mx-auto max-w-5xl">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">📥 Recepción de mercancía</h1>
+            <p className="text-sm text-slate-500">Registra pesajes, imprime formatos y controla las bolsas disponibles.</p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => navigate('/inventory/receptions/designer')}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              🎨 Diseñar formato
+            </button>
+            <button
+              onClick={() => setPrintOpen(true)}
+              className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+            >
+              🖨️ Imprimir formato
+            </button>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorMsg}</div>
+        )}
+
+        {/* Formulario de recepción */}
+        <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 text-lg font-bold text-slate-900">
+            {editingId ? 'Editando recepción' : 'Nueva recepción'}
+          </h2>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="text-xs font-semibold text-slate-500">
+              Proveedor
+              <input
+                value={supplier}
+                onChange={(e) => setSupplier(e.target.value)}
+                placeholder="Nombre del proveedor"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+              />
+            </label>
+            <label className="text-xs font-semibold text-slate-500">
+              Temperatura (°C)
+              <input
+                value={temperature}
+                onChange={(e) => setTemperature(e.target.value)}
+                placeholder="Ej: 4.5"
+                inputMode="decimal"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+              />
+            </label>
+            <label className="text-xs font-semibold text-slate-500">
+              Observaciones
+              <input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Opcional"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+              />
+            </label>
+          </div>
+
+          {/* Productos y pesajes */}
+          <div className="mt-5 space-y-4">
+            {items.map((item, index) => (
+              <div key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="min-w-40 flex-1 text-xs font-semibold text-slate-500">
+                    Producto
+                    <input
+                      value={item.item_name}
+                      onChange={(e) => updateItem(index, { item_name: e.target.value })}
+                      placeholder="Ej: Carne de cerdo"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-500">
+                    Tipo
+                    <select
+                      value={item.item_type}
+                      onChange={(e) => updateItem(index, { item_type: e.target.value })}
+                      className="mt-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                    >
+                      {RECEPTION_ITEM_TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>{t.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                    <span className="text-xs text-slate-500">Total: </span>
+                    <strong>{itemTotal(item).toFixed(3)} kg</strong>
+                  </div>
+                  <button
+                    onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
+                    className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                  >
+                    Quitar
+                  </button>
+                </div>
+
+                {/* Casillas de pesaje (hasta 10) */}
+                <div className="mt-3 space-y-1.5">
+                  {item.weighings.map((w, wIndex) => (
+                    <div key={wIndex} className="flex items-center gap-2">
+                      <span className="w-6 text-center text-xs font-bold text-slate-400">{wIndex + 1}.</span>
+                      <input
+                        value={w.label}
+                        onChange={(e) => updateWeighing(index, wIndex, { label: e.target.value })}
+                        placeholder="Etiqueta (opcional)"
+                        className="w-40 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                      />
+                      <input
+                        value={w.weight_kg || ''}
+                        onChange={(e) => updateWeighing(index, wIndex, { weight_kg: Number(e.target.value) })}
+                        placeholder="Peso kg"
+                        inputMode="decimal"
+                        className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                      />
+                      <button
+                        onClick={() => setItems((prev) => prev.map((it, i) => i === index
+                          ? { ...it, weighings: it.weighings.filter((_, j) => j !== wIndex) }
+                          : it))}
+                        className="text-xs text-red-500 hover:underline"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  {item.weighings.length < MAX_WEIGHING_SLOTS && (
+                    <button
+                      onClick={() => addWeighing(index)}
+                      className="rounded-lg border border-dashed border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+                    >
+                      + Agregar pesaje ({item.weighings.length}/{MAX_WEIGHING_SLOTS})
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            <button
+              onClick={() => setItems((prev) => [...prev, emptyItem()])}
+              className="w-full rounded-xl border border-dashed border-slate-300 py-3 text-sm font-semibold text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+            >
+              + Agregar producto
+            </button>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button
+              onClick={handleSaveAndContinue}
+              disabled={saving}
+              className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              {saving ? 'Guardando…' : 'Guardar borrador'}
+            </button>
+            {editingId && (
+              <button
+                onClick={resetForm}
+                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Nueva
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Listado */}
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <h2 className="border-b border-slate-100 px-5 py-4 text-lg font-bold text-slate-900">Recepciones</h2>
+          {receptions.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-slate-400">Aún no hay recepciones registradas.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {receptions.map((rec) => (
+                <li key={rec.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{rec.folio}</p>
+                    <p className="text-xs text-slate-500">
+                      {fmtFecha(rec.created_at)} · {rec.supplier_name || 'sin proveedor'} · {rec.received_by_name}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      rec.status === 'confirmed' ? 'bg-emerald-100 text-emerald-700'
+                        : rec.status === 'cancelled' ? 'bg-red-100 text-red-600'
+                          : 'bg-amber-100 text-amber-700'
+                    }`}>
+                      {STATUS_LABEL[rec.status] ?? rec.status}
+                    </span>
+                    <button
+                      onClick={async () => {
+                        if (!token) return;
+                        setDetail(await receptionsAPI.get(rec.id, token));
+                      }}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Ver
+                    </button>
+                    {rec.status === 'draft' && (
+                      <>
+                        <button
+                          onClick={() => handleConfirm(rec.id)}
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          onClick={() => handleCancel(rec.id)}
+                          className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        >
+                          Anular
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* Modal: imprimir formatos */}
+      {printOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-slate-900">Imprimir formato</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Se generará un PDF con la cantidad de hojas indicadas; cada hoja lleva su propio folio y QR.
+            </p>
+            <label className="mt-4 block text-xs font-semibold text-slate-500">
+              Cantidad de hojas
+              <input
+                value={copies}
+                onChange={(e) => setCopies(Number(e.target.value))}
+                inputMode="numeric"
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
+              />
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setPrintOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handlePrint}
+                disabled={printing}
+                className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {printing ? 'Generando…' : 'Generar PDF'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: detalle */}
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">{detail.folio}</h3>
+                <p className="text-xs text-slate-500">{fmtFecha(detail.created_at)} · {detail.supplier_name || 'sin proveedor'}</p>
+              </div>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600">✕</button>
+            </div>
+            <div className="mt-4 space-y-3">
+              {detail.items?.map((it: ReceptionItem) => (
+                <div key={it.id} className="rounded-xl border border-slate-200 p-3">
+                  <p className="text-sm font-bold text-slate-900">
+                    {it.item_name} <span className="text-xs font-normal text-slate-500">({it.item_type})</span>
+                  </p>
+                  <p className="text-xs text-slate-500">Total: {Number(it.total_weight_kg).toFixed(3)} kg · {it.bag_count} bolsa(s)</p>
+                  {it.weighings?.length > 0 && (
+                    <p className="mt-1 text-xs text-slate-600">
+                      Pesajes: {it.weighings.map((w) => `${w.weight_kg} kg`).join(' · ')}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ReceptionWizardPage;
