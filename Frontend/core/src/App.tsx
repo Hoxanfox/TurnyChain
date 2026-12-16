@@ -26,6 +26,7 @@ const InventoryReceiptHistoryPage = lazy(() => import('./features/inventory/Inve
 const ManagedStockPage = lazy(() => import('./features/inventory/ManagedStockPage'));
 const ReceptionWizardPage = lazy(() => import('./features/inventory/receptions/ReceptionWizardPage'));
 const ReceptionFormDesigner = lazy(() => import('./features/inventory/receptions/ReceptionFormDesigner'));
+const StockBagsPage = lazy(() => import('./features/inventory/receptions/StockBagsPage'));
 const ManagerDashboard = lazy(() => import('./features/manager/ManagerDashboard'));
 const CashierMenuToolsPage = lazy(() => import('./features/cashier/CashierMenuToolsPage'));
 const CashierPrinterToolsPage = lazy(() => import('./features/cashier/CashierPrinterToolsPage'));
@@ -121,6 +122,7 @@ const App: React.FC = () => {
         <Route path="/inventory/receipts/new" element={<ProtectedRoute user={user}><InventoryReceiptPage /></ProtectedRoute>} />
         <Route path="/inventory/receptions" element={<ProtectedRoute user={user}><ReceptionWizardPage /></ProtectedRoute>} />
         <Route path="/inventory/receptions/designer" element={<ProtectedRoute user={user}><ReceptionFormDesigner /></ProtectedRoute>} />
+        <Route path="/inventory/bags" element={<ProtectedRoute user={user}><StockBagsPage /></ProtectedRoute>} />
         <Route path="/inventory/receipts/history" element={<ProtectedRoute user={user}><InventoryReceiptHistoryPage /></ProtectedRoute>} />
         <Route path="/inventory/managed-stock" element={<ProtectedRoute user={user}><ManagedStockPage /></ProtectedRoute>} />
         <Route path="/cashier/menu-tools" element={

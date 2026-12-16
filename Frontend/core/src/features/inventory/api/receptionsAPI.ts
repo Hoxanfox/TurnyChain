@@ -4,7 +4,7 @@ const API_URL = '/api';
 
 export interface ReceptionWeighing {
   id?: string;
-  seq: number;
+  seq?: number;
   weight_kg: number;
   label?: string;
 }
