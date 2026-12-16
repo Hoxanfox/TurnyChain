@@ -97,8 +97,8 @@ const ReceptionFormDesigner: React.FC = () => {
     if (!el) return;
     const snap = (n: number) => Math.round(n); // cuadrícula de 1 mm
     updateElement(drag.id, {
-      x: Math.max(0, Math.min(drag.elX + dxMM, template.pageW - el.w)),
-      y: Math.max(0, Math.min(drag.elY + dyMM, template.pageH - (el.h || 2))),
+      x: snap(Math.max(0, Math.min(drag.elX + dxMM, template.pageW - el.w))),
+      y: snap(Math.max(0, Math.min(drag.elY + dyMM, template.pageH - (el.h || 2)))),
     });
   };
 

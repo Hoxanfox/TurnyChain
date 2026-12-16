@@ -100,6 +100,7 @@ export const CashierMobileSidebar: React.FC<CashierMobileSidebarProps> = ({
             <div className="space-y-1">
               <StaffCallWidget role="cajero" variant="sidebar" onOpen={onClose} />
               <SidebarItem icon="🥩" text="Recepción de mercancía" onClick={() => { navigate('/inventory/receptions'); onClose(); }} customColor="text-teal-700 hover:bg-teal-50" iconBg="bg-teal-100" />
+              <SidebarItem icon="🏬" text="Bodega: bolsas disponibles" onClick={() => { navigate('/inventory/bags'); onClose(); }} customColor="text-teal-700 hover:bg-teal-50" iconBg="bg-teal-100" />
               <SidebarItem icon="🏪" text="Control de Caja" onClick={() => { onOpenCashRegister(); onClose(); }} customColor="text-emerald-700 hover:bg-emerald-50" iconBg="bg-emerald-100" />
               <SidebarItem icon="🪑" text="Mesas Activas" badge={quickTablesCount} onClick={() => { onOpenQuickTablePicker(); onClose(); }} customColor="text-blue-700 hover:bg-blue-50" iconBg="bg-blue-100" />
               <SidebarItem icon="📝" text="Tomar Comanda" onClick={() => { navigate('/cashier/take-order'); onClose(); }} customColor="text-teal-700 hover:bg-teal-50" iconBg="bg-teal-100" />
