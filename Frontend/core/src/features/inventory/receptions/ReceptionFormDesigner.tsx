@@ -267,7 +267,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                       {el.label || 'Pesaje'}
                     </div>
                     <div className="flex flex-1 flex-col">
-                      {Array.from({ length: Math.min(el.slots ?? 5, MAX_WEIGHING_SLOTS) }).map((_, i, arr) => (
+                      {Array.from({ length: Math.min(el.slots ?? 5, MAX_WEIGHING_SLOTS) }).map((_, i) => (
                         <div
                           key={i}
                           className="flex flex-1 items-center justify-between border-b border-slate-200 px-2 last:border-b-0"
