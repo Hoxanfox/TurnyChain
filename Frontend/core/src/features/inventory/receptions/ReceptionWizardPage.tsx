@@ -260,7 +260,7 @@ const ReceptionWizardPage: React.FC = () => {
               🎨 Diseñar formato
             </button>
             <button
-              onClick={() => { resetForm(); setFormOpen(true); setPrintOpen(true); }}
+              onClick={() => setPrintOpen(true)}
               className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
               🖨️ Imprimir formatos
@@ -519,7 +519,8 @@ const ReceptionWizardPage: React.FC = () => {
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h3 className="text-lg font-bold text-slate-900">Imprimir formato</h3>
             <p className="mt-1 text-sm text-slate-500">
-              Se generará un PDF con la cantidad de hojas indicadas; cada hoja lleva su propio folio y QR.
+              Se descargará un PDF con la cantidad de hojas indicadas; cada hoja lleva su propio folio y QR.
+              Lo puedes guardar e imprimir cuando quieras.
             </p>
             <label className="mt-4 block text-xs font-semibold text-slate-500">
               Cantidad de hojas

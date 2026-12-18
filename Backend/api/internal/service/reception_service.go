@@ -37,10 +37,11 @@ var validItemTypes = map[string]bool{
 }
 
 // normalize valida la recepción y completa datos derivados (pesajes por
-// defecto, totales y tipo de ítem).
+// defecto, totales y tipo de ítem). Una recepción sin productos es válida
+// como borrador (p. ej. para imprimir formatos en blanco).
 func normalize(rec *domain.Reception) error {
 	if len(rec.Items) == 0 {
-		return fmt.Errorf("la recepción debe tener al menos un producto")
+		return nil
 	}
 
 	for i := range rec.Items {
@@ -140,6 +141,19 @@ func (s *receptionService) List(limit, offset int) ([]domain.Reception, int, err
 }
 
 func (s *receptionService) Confirm(id uuid.UUID) error {
+	// Para confirmar hace falta al menos un producto con pesajes: al
+	// confirmar se crean las bolsas del inventario.
+	rec, err := s.repo.GetByID(id)
+	if err != nil {
+		return err
+	}
+	totalWeighings := 0
+	for _, item := range rec.Items {
+		totalWeighings += len(item.Weighings)
+	}
+	if totalWeighings == 0 {
+		return fmt.Errorf("agrega productos con pesajes antes de confirmar")
+	}
 	return s.repo.Confirm(id)
 }
 
