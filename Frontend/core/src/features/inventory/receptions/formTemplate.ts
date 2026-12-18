@@ -8,7 +8,7 @@ import { settingsAPI } from '../../settings/api/settingsAPI';
  */
 export interface FormElement {
   id: string;
-  type: 'text' | 'image' | 'weighing' | 'line' | 'qr' | 'rect';
+  type: 'text' | 'image' | 'weighing' | 'line' | 'qr' | 'rect' | 'table';
   x: number;
   y: number;
   w: number;
@@ -18,10 +18,15 @@ export interface FormElement {
   bold?: boolean;
   align?: 'left' | 'center' | 'right';
   color?: string;   // color del texto/línea (#hex)
-  bg?: string;      // color de fondo (rect) o de cabecera (weighing)
+  bg?: string;      // color de fondo (rect) o de cabecera (weighing/table)
   src?: string;     // imagen (dataURL) para type=image
   label?: string;   // rótulo del bloque de pesaje
-  slots?: number;   // casillas del bloque de pesaje (1..10)
+  slots?: number;   // casillas (weighing) o columnas de pesaje (table)
+  /**
+   * Filas de la tabla de pesajes (cortes/productos). La fila especial
+   * `{items}` se expande a los productos de la recepción al imprimir.
+   */
+  rows?: string[];
 }
 
 export interface FormTemplate {
@@ -63,8 +68,11 @@ export function defaultFormTemplate(): FormTemplate {
       { id: 'temp', type: 'text', x: 150, y: 42, w: 46, h: 8, text: 'Temp.: ______ °C', fontSize: 10, color: FORM_COLORS.ink, align: 'right' },
       { id: 'line1', type: 'line', x: 14, y: 52, w: 182, h: 0, color: FORM_COLORS.muted },
 
-      // Bloque de pesaje (dinámico: se insertan los productos reales)
-      { id: 'weighing1', type: 'weighing', x: 14, y: 60, w: 182, h: 72, label: '{item:0}', slots: 10, bg: FORM_COLORS.accent },
+      // Tabla de pesajes (filas = cortes/productos dinámicos, columnas = pesajes)
+      {
+        id: 'weigh-table', type: 'table', x: 14, y: 60, w: 182, h: 170, slots: 10, bg: FORM_COLORS.accent,
+        rows: ['{items}'],
+      },
 
       // Pie
       { id: 'qr', type: 'qr', x: 166, y: 246, w: 30, h: 30 },

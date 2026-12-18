@@ -134,6 +134,54 @@ async function renderPage(doc: jsPDF, t: FormTemplate, rec: Reception, pageIndex
         doc.setTextColor(0);
         break;
       }
+
+      case 'table': {
+        // Tabla PRODUCTO | PESAJES: una fila por corte/producto y una columna
+        // por pesaje (casillas en blanco para marcar a mano). La fila `{items}`
+        // se reemplaza por los productos reales de la recepción.
+        const expanded = (el.rows ?? []).flatMap((r) =>
+          r === '{items}' ? rec.items.map((it) => it.item_name) : [r],
+        );
+        const rows = expanded.length > 0 ? expanded : Array.from({ length: 8 }, () => '');
+        const cols = Math.min(Math.max(el.slots ?? 10, 1), MAX_WEIGHING_SLOTS);
+        const nameW = el.w * 0.3;
+        const cellW = (el.w - nameW) / cols;
+        const headerH = 8;
+        const rowH = Math.max((el.h - headerH) / rows.length, 6);
+
+        // Cabecera: PRODUCTO | PESAJES
+        const [br, bg, bb] = hexToRgb(el.bg ?? FORM_COLORS.accent);
+        doc.setFillColor(br, bg, bb);
+        doc.rect(el.x, el.y, el.w, headerH, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.text('PRODUCTO', el.x + 2, el.y + headerH / 2 + 1.2);
+        doc.text('PESAJES', el.x + nameW + (el.w - nameW) / 2, el.y + headerH / 2 + 1.2, { align: 'center' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        rows.forEach((name, i) => {
+          const ry = el.y + headerH + i * rowH;
+          if (i % 2 === 1) {
+            const [sr, sg, sb] = hexToRgb(FORM_COLORS.stripe);
+            doc.setFillColor(sr, sg, sb);
+            doc.rect(el.x, ry, el.w, rowH, 'F');
+          }
+          // Rejilla de la tabla.
+          doc.setDrawColor(203, 213, 225);
+          doc.setLineWidth(0.15);
+          doc.rect(el.x, ry, el.w, rowH);
+          doc.line(el.x + nameW, ry, el.x + nameW, ry + rowH);
+          for (let c = 1; c < cols; c++) {
+            doc.line(el.x + nameW + c * cellW, ry, el.x + nameW + c * cellW, ry + rowH);
+          }
+          doc.setTextColor(30, 41, 59);
+          doc.text(name, el.x + 2, ry + rowH / 2 + 1.2);
+        });
+        doc.setTextColor(0);
+        break;
+      }
     }
   }
 
