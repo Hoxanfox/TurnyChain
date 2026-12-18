@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../../app/store';
 import {
   receptionsAPI,
@@ -51,6 +52,7 @@ const STATUS_STYLE: Record<string, string> = {
  */
 const ReceptionWizardPage: React.FC = () => {
   const token = useSelector((state: RootState) => state.auth.token);
+  const navigate = useNavigate();
 
   const [receptions, setReceptions] = useState<Reception[]>([]);
   const [formOpen, setFormOpen] = useState(false);
@@ -194,7 +196,8 @@ const ReceptionWizardPage: React.FC = () => {
       const template: FormTemplate = await loadFormTemplate();
       const payload = buildPayload();
       const created: Reception[] = [];
-      for (let i = 0; i < Math.max(1, Math.min(copies, 30)); i++) {
+      const sheetCount = Math.max(1, Math.min(Number(copies) || 1, 30));
+      for (let i = 0; i < sheetCount; i++) {
         created.push(await receptionsAPI.create(payload, token));
       }
       await generateReceptionPDF(template, created);
@@ -242,6 +245,12 @@ const ReceptionWizardPage: React.FC = () => {
       {/* Encabezado con presencia */}
       <div className="bg-gradient-to-r from-slate-900 to-indigo-900 px-4 py-7 text-white sm:px-8">
         <div className="mx-auto max-w-5xl">
+          <button
+            onClick={() => navigate('/dashboard')}
+            className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white/90 transition hover:bg-white/20"
+          >
+            ← Volver al panel del cajero
+          </button>
           <h1 className="text-2xl font-bold sm:text-3xl">📥 Recepción de mercancía</h1>
           <p className="mt-1 max-w-2xl text-sm text-indigo-100">
             Registra los pesajes, diseña el formato e imprime las hojas con folio y QR. Las bolsas quedan listas en bodega.
@@ -260,7 +269,7 @@ const ReceptionWizardPage: React.FC = () => {
               🎨 Diseñar formato
             </button>
             <button
-              onClick={() => setPrintOpen(true)}
+              onClick={() => { resetForm(); setPrintOpen(true); }}
               className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
               🖨️ Imprimir formatos
@@ -525,9 +534,11 @@ const ReceptionWizardPage: React.FC = () => {
             <label className="mt-4 block text-xs font-semibold text-slate-500">
               Cantidad de hojas
               <input
-                value={copies}
-                onChange={(e) => setCopies(Number(e.target.value))}
+                value={copies || ''}
+                onChange={(e) => setCopies(Number(e.target.value) || 0)}
                 inputMode="numeric"
+                min={1}
+                max={30}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal"
               />
             </label>

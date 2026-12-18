@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../../app/store';
 import {
   defaultFormTemplate,
@@ -11,6 +12,7 @@ import {
   type FormElement,
   type FormTemplate,
 } from './formTemplate';
+import TableRowsModal from './TableRowsModal';
 
 interface ReceptionFormDesignerProps {
   /** Productos dinámicos de la recepción: cada uno puede insertar su bloque de pesaje. */
@@ -27,6 +29,7 @@ interface ReceptionFormDesignerProps {
  */
 const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames = [], onClose }) => {
   const token = useSelector((state: RootState) => state.auth.token);
+  const navigate = useNavigate();
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const [template, setTemplate] = useState<FormTemplate>(defaultFormTemplate());
@@ -34,6 +37,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [scale, setScale] = useState(3); // px por mm
+  const [tableEditorOpen, setTableEditorOpen] = useState(false);
   const dragRef = useRef<{ id: string; startX: number; startY: number; elX: number; elY: number } | null>(null);
 
   useEffect(() => {
@@ -71,27 +75,30 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
       type,
       x: 20,
       y: 90 + (template.elements.length % 8) * 16,
-      w: type === 'line' ? 120 : type === 'qr' ? 28 : type === 'rect' ? 100 : 80,
-      h: type === 'weighing' ? 60 : type === 'qr' ? 28 : type === 'rect' ? 12 : type === 'line' ? 0 : 8,
+      w: type === 'line' ? 120 : type === 'qr' ? 28 : type === 'rect' ? 100 : type === 'table' ? 182 : 80,
+      h: type === 'weighing' ? 60 : type === 'qr' ? 28 : type === 'rect' ? 12 : type === 'line' ? 0 : type === 'table' ? 120 : 8,
       ...extra,
     };
     if (type === 'text') Object.assign(base, { text: 'Texto nuevo', fontSize: 11, align: 'left', color: FORM_COLORS.ink });
     if (type === 'rect') Object.assign(base, { bg: FORM_COLORS.soft });
     if (type === 'weighing') Object.assign(base, { label: 'Pesaje', slots: 10, bg: FORM_COLORS.accent });
+    if (type === 'table') Object.assign(base, { slots: 10, rows: ['{items}'], bg: FORM_COLORS.accent });
     setTemplate((prev) => ({ ...prev, elements: [...prev.elements, base] }));
     setSelectedId(base.id);
   };
 
-  // Inserta un bloque de pesaje para un producto dinámico de la recepción.
-  const addProductWeighing = (name: string) => {
-    const count = template.elements.filter((el) => el.type === 'weighing').length;
-    addElement('weighing', {
-      label: name,
-      slots: 10,
-      y: 62 + count * 78,
-      x: 14,
-      w: 182,
-    });
+  // Inserta una fila (corte/producto) en la tabla de pesajes: en la tabla
+  // seleccionada, o en la primera si no hay selección.
+  const addProductRow = (name: string) => {
+    const target = selected?.type === 'table'
+      ? selected
+      : template.elements.find((el) => el.type === 'table');
+    if (target) {
+      updateElement(target.id, { rows: [...(target.rows ?? []), name] });
+      setSelectedId(target.id);
+    } else {
+      addElement('table', { rows: [name], slots: 10, x: 14, y: 62, w: 182, h: 120 });
+    }
   };
 
   const onAddImage = (file: File) => {
@@ -156,6 +163,15 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
   // Altura de fuente en px equivalente a los puntos del PDF.
   const pt = (size: number) => `${Math.max(size * 0.3528 * scale, 8)}px`;
 
+  // Filas visibles de la tabla en el preview: expande `{items}` y, si no hay
+  // filas, muestra 8 renglones en blanco igual que el PDF.
+  const tablePreviewRows = (el: FormElement): string[] => {
+    const expanded = (el.rows ?? []).flatMap((r) =>
+      r === '{items}' ? (itemNames.length > 0 ? itemNames : ['Productos de la recepción']) : [r],
+    );
+    return expanded.length > 0 ? expanded : Array.from({ length: 8 }, () => '');
+  };
+
   const rootClass = onClose
     ? 'flex h-full min-h-0 flex-col'
     : 'flex min-h-screen flex-col bg-slate-100';
@@ -164,11 +180,21 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
     <div className={rootClass}>
       {/* Barra superior */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">🎨 Diseñador del formato</h2>
-          <p className="text-xs text-slate-500">
-            Arrastra para mover · Placeholders: {'{folio}'}, {'{fecha}'}, {'{item:N}'}
-          </p>
+        <div className="flex items-center gap-3">
+          {!onClose && (
+            <button
+              onClick={() => navigate('/inventory/receptions')}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              ← Volver
+            </button>
+          )}
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">🎨 Diseñador del formato</h2>
+            <p className="text-xs text-slate-500">
+              Arrastra para mover · Placeholders: {'{folio}'}, {'{fecha}'}, {'{item:N}'}, {'{items}'}
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -280,6 +306,40 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                     </div>
                   </div>
                 )}
+
+                {el.type === 'table' && (
+                  <div className="flex h-full w-full flex-col overflow-hidden rounded border border-slate-300">
+                    <div className="flex" style={{ background: el.bg ?? FORM_COLORS.accent }}>
+                      <div className="px-2 py-1 text-white" style={{ width: '30%', fontSize: pt(8), fontWeight: 700 }}>
+                        PRODUCTO
+                      </div>
+                      <div className="flex-1 py-1 text-center text-white" style={{ fontSize: pt(8), fontWeight: 700 }}>
+                        PESAJES
+                      </div>
+                    </div>
+                    <div className="flex flex-1 flex-col">
+                      {tablePreviewRows(el).map((rowName, i) => (
+                        <div
+                          key={i}
+                          className="flex flex-1 border-b border-slate-200 last:border-b-0"
+                          style={{ background: i % 2 === 1 ? FORM_COLORS.stripe : '#ffffff' }}
+                        >
+                          <div
+                            className="flex items-center border-r border-slate-300 px-2 text-slate-800"
+                            style={{ width: '30%', fontSize: pt(8), fontWeight: 600 }}
+                          >
+                            {rowName}
+                          </div>
+                          <div className="flex flex-1">
+                            {Array.from({ length: Math.min(el.slots ?? 10, MAX_WEIGHING_SLOTS) }).map((_, j) => (
+                              <div key={j} className="flex-1 border-l border-slate-200 first:border-l-0" />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -291,15 +351,15 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
           {itemNames.length > 0 && (
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4">
               <h3 className="mb-1 text-sm font-bold text-slate-900">Productos de la recepción</h3>
-              <p className="mb-2 text-xs text-slate-500">Toca uno para poner su bloque de pesaje en la hoja.</p>
+              <p className="mb-2 text-xs text-slate-500">Toca uno para agregarlo como fila de la tabla de cortes.</p>
               <div className="space-y-1.5">
                 {itemNames.map((name, idx) => (
                   <button
                     key={`${name}-${idx}`}
-                    onClick={() => addProductWeighing(name)}
+                    onClick={() => addProductRow(name)}
                     className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                   >
-                    + Pesaje: {name}
+                    + Fila en la tabla: {name}
                   </button>
                 ))}
               </div>
@@ -319,6 +379,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                 }} />
               </label>
               <button onClick={() => addElement('weighing')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">+ Pesaje</button>
+              <button onClick={() => addElement('table')} className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">+ Tabla</button>
               <button onClick={() => addElement('rect')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">+ Fondo</button>
               <button onClick={() => addElement('line')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">+ Línea</button>
               <button onClick={() => addElement('qr')} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">+ QR</button>
@@ -397,7 +458,35 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                   </>
                 )}
 
-                {(selected.type === 'weighing' || selected.type === 'rect') && (
+                {selected.type === 'table' && (
+                  <>
+                    <label className="block font-semibold text-slate-500">
+                      Columnas de pesaje (1-{MAX_WEIGHING_SLOTS})
+                      <input
+                        type="number"
+                        min={1}
+                        max={MAX_WEIGHING_SLOTS}
+                        value={selected.slots ?? 10}
+                        onChange={(e) => updateElement(selected.id, { slots: Math.max(1, Math.min(MAX_WEIGHING_SLOTS, Number(e.target.value))) })}
+                        className="mt-1 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-normal"
+                      />
+                    </label>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
+                      <p className="font-semibold text-slate-500">Filas ({selected.rows?.length ?? 0})</p>
+                      <p className="mt-0.5 line-clamp-3 text-slate-400">
+                        {(selected.rows ?? []).map((r) => (r === '{items}' ? 'Productos de la recepción' : r)).join(' · ') || 'Sin filas'}
+                      </p>
+                      <button
+                        onClick={() => setTableEditorOpen(true)}
+                        className="mt-2 w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        ✏️ Editar cortes de la tabla
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {(selected.type === 'weighing' || selected.type === 'rect' || selected.type === 'table') && (
                   <label className="block font-semibold text-slate-500">
                     Color de fondo
                     <input
@@ -450,6 +539,17 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
           )}
         </div>
       </div>
+
+      {/* Modal: diseñar las filas (cortes) de la tabla */}
+      {selected?.type === 'table' && (
+        <TableRowsModal
+          open={tableEditorOpen}
+          rows={selected.rows ?? []}
+          itemNames={itemNames}
+          onChange={(rows) => updateElement(selected.id, { rows })}
+          onClose={() => setTableEditorOpen(false)}
+        />
+      )}
     </div>
   );
 };
