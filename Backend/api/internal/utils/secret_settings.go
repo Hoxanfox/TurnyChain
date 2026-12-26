@@ -29,11 +29,12 @@ func IsSecretSettingKey(key string) bool {
 
 	explicit := map[string]bool{
 		"gmail_app_password": true,
+		"vision_api_key":     true,
 	}
 	if explicit[k] {
 		return true
 	}
-	for _, suffix := range []string{"_password", "_secret", "_token"} {
+	for _, suffix := range []string{"_password", "_secret", "_token", "_api_key"} {
 		if strings.HasSuffix(k, suffix) {
 			return true
 		}

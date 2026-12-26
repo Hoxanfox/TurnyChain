@@ -228,7 +228,7 @@ const ReceptionWizardPage: React.FC = () => {
           item_type: 'otro',
           bag_count: analysis.weighings.length,
           total_weight_kg: analysis.total_kg,
-          notes: analysis.raw_text ? `Leído de la foto: ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}` : '',
+          notes: analysis.raw_text ? `Leído de la foto (${analysis.engine || 'IA'}): ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}` : '',
           weighings: analysis.weighings.map((w) => ({ weight_kg: w.weight_kg, label: w.label ?? '' })),
         }]);
       }

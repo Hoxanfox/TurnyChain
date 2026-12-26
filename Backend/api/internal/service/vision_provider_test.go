@@ -1,0 +1,107 @@
+package service
+
+import "testing"
+
+// Pruebas del parser de la Fase 1: pesos es-CO, JSON del modelo y fallbacks.
+
+func almostEqual(a, b float64) bool {
+	diff := a - b
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff < 1e-9
+}
+
+func TestParseWeight(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want float64
+	}{
+		{"12,40", 12.4},
+		{"12.40", 12.4},
+		{"7", 7},
+		{"0,5", 0.5},
+	}
+	for _, c := range cases {
+		got, err := parseWeight(c.raw)
+		if err != nil {
+			t.Fatalf("parseWeight(%q) devolvió error: %v", c.raw, err)
+		}
+		if !almostEqual(got, c.want) {
+			t.Fatalf("parseWeight(%q) = %v, se esperaba %v", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestExtractWeighings(t *testing.T) {
+	text := "Carne de cerdo 12,40 kg\nPanceta 13 kg\nPrecio 2500\n"
+	analysis := extractWeighings(text)
+	if len(analysis.Weighings) != 2 {
+		t.Fatalf("se esperaban 2 pesajes, hubo %d (%+v)", len(analysis.Weighings), analysis.Weighings)
+	}
+	if !almostEqual(analysis.Weighings[0].WeightKg, 12.4) {
+		t.Fatalf("peso 0 = %v, se esperaba 12.4", analysis.Weighings[0].WeightKg)
+	}
+	if !almostEqual(analysis.TotalKg, 25.4) {
+		t.Fatalf("total = %v, se esperaba 25.4", analysis.TotalKg)
+	}
+}
+
+func TestParseVisionJSON(t *testing.T) {
+	content := "```json\n{\"weighings\":[{\"label\":\"Panceta\",\"weight_kg\":\"12,4\"}," +
+		"{\"label\":\"Costilla\",\"weight_kg\":13}],\"raw_text\":\"Panceta 12,4 kg\"}\n```"
+	analysis, err := parseVisionJSON(content)
+	if err != nil {
+		t.Fatalf("parseVisionJSON devolvió error: %v", err)
+	}
+	if len(analysis.Weighings) != 2 {
+		t.Fatalf("se esperaban 2 pesajes, hubo %d", len(analysis.Weighings))
+	}
+	if !almostEqual(analysis.Weighings[0].WeightKg, 12.4) {
+		t.Fatalf("peso 0 = %v, se esperaba 12.4 (acepta coma decimal como cadena)", analysis.Weighings[0].WeightKg)
+	}
+	if analysis.Weighings[0].Label != "Panceta" {
+		t.Fatalf("label 0 = %q", analysis.Weighings[0].Label)
+	}
+	if !almostEqual(analysis.TotalKg, 25.4) {
+		t.Fatalf("total = %v, se esperaba 25.4", analysis.TotalKg)
+	}
+}
+
+func TestParseVisionJSONWeightAsStringWithUnit(t *testing.T) {
+	content := `{"weighings":[{"label":"Bodiola","weight_kg":"12.4 kg"}],"raw_text":""}`
+	analysis, err := parseVisionJSON(content)
+	if err != nil {
+		t.Fatalf("parseVisionJSON devolvió error: %v", err)
+	}
+	if len(analysis.Weighings) != 1 || !almostEqual(analysis.Weighings[0].WeightKg, 12.4) {
+		t.Fatalf("pesajes = %+v, se esperaba 12.4", analysis.Weighings)
+	}
+}
+
+func TestParseVisionJSONFallbackRegex(t *testing.T) {
+	// Sin pesajes en el JSON: se recupera con la heurística de regex.
+	content := `{"weighings":[],"raw_text":"Ticket\nPanceta 12,40 kg"}`
+	analysis, err := parseVisionJSON(content)
+	if err != nil {
+		t.Fatalf("parseVisionJSON devolvió error: %v", err)
+	}
+	if len(analysis.Weighings) != 1 || !almostEqual(analysis.Weighings[0].WeightKg, 12.4) {
+		t.Fatalf("pesajes = %+v, se esperaba el fallback con 12.4", analysis.Weighings)
+	}
+}
+
+func TestParseVisionJSONInvalid(t *testing.T) {
+	if _, err := parseVisionJSON("no soy JSON en absoluto"); err == nil {
+		t.Fatal("se esperaba error con contenido sin JSON")
+	}
+}
+
+func TestMessageContent(t *testing.T) {
+	if got := messageContent([]byte(`"hola"`)); got != "hola" {
+		t.Fatalf("string content = %q", got)
+	}
+	if got := messageContent([]byte(`[{"type":"text","text":"linea1"},{"text":"linea2"}]`)); got != "linea1\nlinea2\n" {
+		t.Fatalf("bloques content = %q", got)
+	}
+}

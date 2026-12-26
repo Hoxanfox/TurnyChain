@@ -1,12 +1,9 @@
 package service
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
 	"io"
-	"mime/multipart"
-	"net/http"
 	"os"
 	"regexp"
 	"strconv"
@@ -23,70 +20,123 @@ type PhotoWeighing struct {
 
 // PhotoAnalysis es el resultado de la lectura de una foto.
 type PhotoAnalysis struct {
-	RawText   string           `json:"raw_text"`
-	Weighings []PhotoWeighing  `json:"weighings"`
-	TotalKg   float64          `json:"total_kg"`
+	RawText   string          `json:"raw_text"`
+	Weighings []PhotoWeighing `json:"weighings"`
+	TotalKg   float64         `json:"total_kg"`
+	// Engine indica qué motor leyó la foto: el modelo de la API
+	// ("gemini-2.5-flash-lite", "deepseek-flash"...) o "ocr-local" cuando se
+	// usó el respaldo sin nube.
+	Engine string `json:"engine,omitempty"`
 }
 
-// VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
-// Sin API keys ni pagos: el contenedor "ocr" corre en el propio servidor.
+// VisionService lee fotos de pesaje (báscula, tickets, planillas) con la
+// cadena de motores configurada.
 type VisionService interface {
 	AnalyzePhoto(filename string, content io.Reader) (*PhotoAnalysis, error)
 }
 
+// visionService orquesta los proveedores de visión (Strategy) con cadena de
+// respaldo: primero la API de visión configurada (Gemini, DeepSeek, Qwen-VL...)
+// y, si falla o no hay API key, el OCR local del contenedor "ocr".
+//
+// Configuración (settings en BD, o variables de entorno como respaldo):
+//
+//	vision_provider  auto | api | local   (default: auto)
+//	vision_base_url  endpoint compatible con OpenAI (default: Gemini)
+//	vision_model     nombre del modelo    (default: gemini-2.5-flash-lite)
+//	vision_api_key   secreto (cifrado en BD, enmascarado por HTTP)
 type visionService struct {
-	baseURL string
-	client  *http.Client
+	settings SettingService
+	local    VisionProvider
 }
 
-func NewVisionService() VisionService {
-	base := strings.TrimSpace(os.Getenv("OCR_SERVICE_URL"))
-	if base == "" {
-		base = "http://ocr:8090"
-	}
-	return &visionService{
-		baseURL: strings.TrimRight(base, "/"),
-		client:  &http.Client{Timeout: 60 * time.Second},
-	}
+// NewVisionService crea el servicio de visión. settings puede ser nil (solo
+// se leerán las variables de entorno).
+func NewVisionService(settings SettingService) VisionService {
+	return &visionService{settings: settings, local: newLocalOCRProvider()}
 }
 
-// AnalyzePhoto envía la imagen al OCR local y extrae los pesos que encuentra.
+// Valores por defecto: Gemini vía su endpoint compatible con OpenAI.
+const (
+	defaultVisionProvider = "auto"
+	defaultVisionBaseURL  = "https://generativelanguage.googleapis.com/v1beta/openai"
+	defaultVisionModel    = "gemini-2.5-flash-lite"
+)
+
+type visionConfig struct {
+	Mode    string // auto | api | local
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
+// loadConfig resuelve la configuración: settings (BD) → entorno → default.
+func (s *visionService) loadConfig() visionConfig {
+	cfg := visionConfig{
+		Mode:    strings.ToLower(strings.TrimSpace(s.resolveSetting("vision_provider", defaultVisionProvider))),
+		BaseURL: s.resolveSetting("vision_base_url", defaultVisionBaseURL),
+		Model:   s.resolveSetting("vision_model", defaultVisionModel),
+		APIKey:  s.resolveSetting("vision_api_key", ""),
+	}
+	return cfg
+}
+
+// resolveSetting busca primero en settings (los secretos salen descifrados) y
+// luego en el entorno (VISION_PROVIDER, VISION_API_KEY...).
+func (s *visionService) resolveSetting(key, fallback string) string {
+	if s.settings != nil {
+		if st, err := s.settings.GetSetting(key); err == nil && st != nil && strings.TrimSpace(st.Value) != "" {
+			return strings.TrimSpace(st.Value)
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv(strings.ToUpper(key))); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// AnalyzePhoto lee la foto con la cadena de respaldo:
+//  1. API de visión configurada (si el modo no es "local" y hay API key).
+//  2. Respaldo: OCR local (salvo modo "api", que es estricto).
 func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*PhotoAnalysis, error) {
-	// Arma el multipart hacia el microservicio OCR.
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, err := writer.CreateFormFile("file", filename)
+	image, err := io.ReadAll(content)
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo leer la foto: %w", err)
+	}
+	if len(image) == 0 {
+		return nil, fmt.Errorf("la foto está vacía")
+	}
+
+	cfg := s.loadConfig()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// 1) API de visión en la nube.
+	if cfg.Mode != "local" && cfg.APIKey != "" {
+		provider := newOpenAICompatibleProvider(cfg.BaseURL, cfg.Model, cfg.APIKey)
+		analysis, apiErr := provider.Analyze(ctx, image, filename)
+		if apiErr == nil {
+			analysis.Engine = provider.Name()
+			return analysis, nil
+		}
+		if cfg.Mode == "api" {
+			// Modo estricto: sin respaldo local.
+			return nil, fmt.Errorf("la API de visión falló: %w", apiErr)
+		}
+		// Modo auto: se cae al OCR local.
+	}
+
+	if cfg.Mode == "api" {
+		return nil, fmt.Errorf("falta la API key de visión (configura vision_api_key)")
+	}
+
+	// 2) Respaldo: OCR local del contenedor "ocr".
+	analysis, err := s.local.Analyze(ctx, image, filename)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := io.Copy(part, content); err != nil {
-		return nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-
-	resp, err := s.client.Post(s.baseURL+"/ocr", writer.FormDataContentType(), body)
-	if err != nil {
-		return nil, fmt.Errorf("servicio OCR no disponible: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("el servicio OCR respondió %d", resp.StatusCode)
-	}
-
-	var payload struct {
-		Text  string `json:"text"`
-		Lines []struct {
-			Text string `json:"text"`
-		} `json:"lines"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("respuesta OCR inválida: %w", err)
-	}
-
-	return extractWeighings(payload.Text), nil
+	analysis.Engine = s.local.Name()
+	return analysis, nil
 }
 
 // weightRegex detecta pesos típicos de báscula: "12,40 kg", "12.4 kg", "12,40".
@@ -94,6 +144,7 @@ var weightRegex = regexp.MustCompile(`(?i)(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|kgs|ki
 
 // extractWeighings busca los pesos en el texto reconocido y arma un borrador.
 // Heurística: primero los números con "kg"; si no hay, los decimales sueltos.
+// Es el fallback de los proveedores (OCR local y respaldo del parser JSON).
 func extractWeighings(text string) *PhotoAnalysis {
 	analysis := &PhotoAnalysis{RawText: text, Weighings: []PhotoWeighing{}}
 

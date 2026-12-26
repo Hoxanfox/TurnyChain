@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { compressImage } from '../../../utils/imageUtils';
 
 const API_URL = '/api';
 
@@ -38,6 +39,8 @@ export interface PhotoAnalysis {
   raw_text: string;
   weighings: { weight_kg: number; label?: string }[];
   total_kg: number;
+  /** Motor que leyó la foto: modelo de la API ("gemini-2.5-flash-lite"...) o "ocr-local". */
+  engine?: string;
 }
 
 export interface StockBag {
@@ -86,8 +89,10 @@ export const receptionsAPI = {
     await axios.post(`${API_URL}/inventory/bags/${id}/movement`, { action, reason }, auth(token));
   },
   analyzePhoto: async (file: File, token: string): Promise<PhotoAnalysis> => {
+    // Comprime antes de subir: menos tokens en la API de visión y menos latencia.
+    const compressed = await compressImage(file, 1600, 0.85);
     const formData = new FormData();
-    formData.append('photo', file);
+    formData.append('photo', compressed);
     const response = await axios.post<PhotoAnalysis>(`${API_URL}/receptions/analyze-photo`, formData, {
       headers: { ...auth(token).headers, 'Content-Type': 'multipart/form-data' },
     });
