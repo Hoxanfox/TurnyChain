@@ -3,29 +3,42 @@ package service
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+var ErrInvalidPhoto = errors.New("imagen inválida")
 
 // PhotoWeighing es un pesaje detectado automáticamente en una foto
 // (ticket de báscula, planilla marcada, etiqueta de bolsa...).
 type PhotoWeighing struct {
-	WeightKg float64 `json:"weight_kg"`
-	Label    string  `json:"label"`
+	WeightKg   float64 `json:"weight_kg"`
+	Label      string  `json:"label"`
+	ItemName   string  `json:"item_name,omitempty"`
+	Confidence float64 `json:"confidence,omitempty"`
 }
 
 // PhotoAnalysis es el resultado de la lectura de una foto.
 type PhotoAnalysis struct {
-	RawText   string           `json:"raw_text"`
-	Weighings []PhotoWeighing  `json:"weighings"`
-	TotalKg   float64          `json:"total_kg"`
+	RawText         string          `json:"raw_text"`
+	ReceptionFolio  string          `json:"reception_folio,omitempty"`
+	ReceptionID     string          `json:"reception_id,omitempty"`
+	Weighings       []PhotoWeighing `json:"weighings"`
+	TotalKg         float64         `json:"total_kg"`
+	VisionModelUsed bool            `json:"vision_model_used,omitempty"`
 }
 
 // VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
@@ -46,7 +59,7 @@ func NewVisionService() VisionService {
 	}
 	return &visionService{
 		baseURL: strings.TrimRight(base, "/"),
-		client:  &http.Client{Timeout: 60 * time.Second},
+		client:  &http.Client{Timeout: 120 * time.Second},
 	}
 }
 
@@ -73,64 +86,322 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if err != nil {
+			return nil, fmt.Errorf("el servicio OCR respondió %d y no se pudo leer el detalle: %w", resp.StatusCode, err)
+		}
+		var errorPayload struct {
+			Detail string `json:"detail"`
+		}
+		if json.Unmarshal(responseBody, &errorPayload) == nil && strings.TrimSpace(errorPayload.Detail) != "" {
+			if resp.StatusCode == http.StatusBadRequest {
+				return nil, fmt.Errorf("%w: %s", ErrInvalidPhoto, errorPayload.Detail)
+			}
+			return nil, fmt.Errorf("el servicio OCR respondió %d: %s", resp.StatusCode, errorPayload.Detail)
+		}
+		if resp.StatusCode == http.StatusBadRequest {
+			return nil, ErrInvalidPhoto
+		}
 		return nil, fmt.Errorf("el servicio OCR respondió %d", resp.StatusCode)
 	}
 
 	var payload struct {
-		Text  string `json:"text"`
-		Lines []struct {
-			Text string `json:"text"`
-		} `json:"lines"`
+		Text            string          `json:"text"`
+		Lines           []ocrLine       `json:"lines"`
+		QRCode          string          `json:"qr_code"`
+		VisionModelUsed bool            `json:"vision_model_used"`
+		VisionWeighings []PhotoWeighing `json:"vision_weighings"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("respuesta OCR inválida: %w", err)
 	}
 
-	return extractWeighings(payload.Text), nil
+	var analysis *PhotoAnalysis
+	if payload.VisionModelUsed {
+		ocrAnalysis := extractWeighings(payload.Text, payload.Lines)
+		ocrItemsByWeight := make(map[int64][]string)
+		for _, weighing := range ocrAnalysis.Weighings {
+			if weighing.ItemName == "" {
+				continue
+			}
+			key := int64(math.Round(weighing.WeightKg * 1000))
+			ocrItemsByWeight[key] = append(ocrItemsByWeight[key], weighing.ItemName)
+		}
+		analysis = &PhotoAnalysis{
+			RawText:         payload.Text,
+			ReceptionFolio:  extractReceptionFolio(payload.Text),
+			Weighings:       []PhotoWeighing{},
+			VisionModelUsed: true,
+		}
+		for _, weighing := range payload.VisionWeighings {
+			if math.IsNaN(weighing.WeightKg) || math.IsInf(weighing.WeightKg, 0) ||
+				weighing.WeightKg <= 0 || weighing.WeightKg > 500 {
+				continue
+			}
+			if strings.TrimSpace(weighing.ItemName) == "" || isWeighingRowLabel(weighing.ItemName) {
+				key := int64(math.Round(weighing.WeightKg * 1000))
+				if candidates := ocrItemsByWeight[key]; len(candidates) > 0 {
+					weighing.ItemName = candidates[0]
+					ocrItemsByWeight[key] = candidates[1:]
+				} else {
+					weighing.ItemName = ""
+				}
+			}
+			analysis.Weighings = append(analysis.Weighings, weighing)
+			analysis.TotalKg += weighing.WeightKg
+		}
+	} else {
+		analysis = extractWeighings(payload.Text, payload.Lines)
+	}
+	analysis.ReceptionID = extractReceptionID(payload.QRCode)
+	return analysis, nil
+}
+
+type ocrLine struct {
+	Text  string  `json:"text"`
+	Score float64 `json:"score"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+}
+
+type detectedWeighing struct {
+	weighing PhotoWeighing
+	rowY     float64
+	x        float64
+	y        float64
+}
+
+var bareIntegerLineRegex = regexp.MustCompile(`^\+?\d{1,3}$`)
+var productLabelExclusionRegex = regexp.MustCompile(`(?i)(recepci[oó]n|mercanc[ií]a|control|bodega|pesajes?|bolsas?|producto|proveedor|temp|firma|escanea|folio|hoja|total|kg\b|^\s*n[º°.]|^\s*rec\b|^\s*\d)`)
+var weighingRowLabelRegex = regexp.MustCompile(`(?i)^\s*(?:pesaje|peso|bolsa)\s*(?:n[.º°o]*\s*)?[#º°.-]?\s*\d+\s*$`)
+var lettersRegex = regexp.MustCompile(`\pL`)
+var receptionFolioRegex = regexp.MustCompile(`(?i)\bREC[\s-]*(\d{4})[\s-]+(\d+)\b`)
+
+func extractWeighings(text string, lines []ocrLine) *PhotoAnalysis {
+	analysis := &PhotoAnalysis{
+		RawText:        text,
+		ReceptionFolio: extractReceptionFolio(text),
+		Weighings:      []PhotoWeighing{},
+	}
+	if len(lines) == 0 {
+		detected := make([]detectedWeighing, 0)
+		for _, line := range strings.Split(text, "\n") {
+			detected = append(detected, extractLineWeighings(line, false, 0, "")...)
+		}
+		return finalizePhotoAnalysis(analysis, detected)
+	}
+
+	productLabels := make([]ocrLine, 0)
+	for _, line := range lines {
+		if !hasWeightValue(line.Text) && isProductLabel(line.Text) {
+			productLabels = append(productLabels, line)
+		}
+	}
+	productHeaders := findProductHeaderRow(productLabels)
+
+	detected := make([]detectedWeighing, 0)
+	for _, line := range lines {
+		itemName := ""
+		rowY := line.Y
+		var productLabel ocrLine
+		var matched bool
+		if len(productHeaders) > 1 {
+			productLabel, matched = nearestProductColumn(line.X, productHeaders)
+		} else {
+			productLabel, matched = nearestProductLabel(line.Y, productLabels)
+		}
+		if matched {
+			itemName = strings.TrimSpace(productLabel.Text)
+			if len(productHeaders) <= 1 {
+				rowY = productLabel.Y
+			}
+		}
+		lineWeighings := extractLineWeighings(line.Text, true, line.Score, itemName)
+		for i := range lineWeighings {
+			lineWeighings[i].rowY = rowY
+			lineWeighings[i].x = line.X
+			lineWeighings[i].y = line.Y
+		}
+		detected = append(detected, lineWeighings...)
+	}
+
+	return finalizePhotoAnalysis(analysis, detected)
+}
+
+func extractReceptionFolio(text string) string {
+	match := receptionFolioRegex.FindStringSubmatch(text)
+	if len(match) != 3 {
+		return ""
+	}
+	sequence, err := strconv.ParseUint(match[2], 10, 64)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("REC-%s-%06d", match[1], sequence)
+}
+
+func extractReceptionID(qrCode string) string {
+	parsedURL, err := url.Parse(qrCode)
+	if err != nil {
+		return ""
+	}
+	pathSegments := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
+	if len(pathSegments) < 2 || pathSegments[len(pathSegments)-2] != "receptions" {
+		return ""
+	}
+	id, err := uuid.Parse(pathSegments[len(pathSegments)-1])
+	if err != nil {
+		return ""
+	}
+	return id.String()
 }
 
 // weightRegex detecta pesos típicos de báscula: "12,40 kg", "12.4 kg", "12,40".
 var weightRegex = regexp.MustCompile(`(?i)(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|kgs|kilos?)?`)
 
-// extractWeighings busca los pesos en el texto reconocido y arma un borrador.
-// Heurística: primero los números con "kg"; si no hay, los decimales sueltos.
-func extractWeighings(text string) *PhotoAnalysis {
-	analysis := &PhotoAnalysis{RawText: text, Weighings: []PhotoWeighing{}}
+func hasWeightValue(line string) bool {
+	return len(extractLineWeighings(line, true, 0, "")) > 0
+}
 
-	type candidate struct {
-		weight float64
-		label  string
+func isProductLabel(line string) bool {
+	line = strings.TrimSpace(line)
+	return line != "" && !isWeighingRowLabel(line) &&
+		lettersRegex.MatchString(line) && !productLabelExclusionRegex.MatchString(line)
+}
+
+func isWeighingRowLabel(line string) bool {
+	return weighingRowLabelRegex.MatchString(strings.TrimSpace(line))
+}
+
+func findProductHeaderRow(labels []ocrLine) []ocrLine {
+	var best []ocrLine
+	bestSpread := 0.0
+	for _, anchor := range labels {
+		row := make([]ocrLine, 0, len(labels))
+		minX, maxX := anchor.X, anchor.X
+		for _, label := range labels {
+			if math.Abs(label.Y-anchor.Y) <= 0.035 {
+				row = append(row, label)
+				if label.X < minX {
+					minX = label.X
+				}
+				if label.X > maxX {
+					maxX = label.X
+				}
+			}
+		}
+		spread := maxX - minX
+		if len(row) > len(best) || (len(row) == len(best) && spread > bestSpread) {
+			best = row
+			bestSpread = spread
+		}
 	}
-	candidates := make([]candidate, 0)
+	if len(best) < 2 || bestSpread < 0.08 {
+		return nil
+	}
+	return best
+}
 
-	for _, line := range strings.Split(text, "\n") {
-		matches := weightRegex.FindAllStringSubmatch(line, -1)
-		for _, m := range matches {
-			value, err := parseWeight(m[1])
-			if err != nil || value <= 0 || value > 500 {
-				continue
+func nearestProductColumn(x float64, headers []ocrLine) (ocrLine, bool) {
+	var nearest ocrLine
+	bestDistance := math.MaxFloat64
+	minimumGap := math.MaxFloat64
+	for i, header := range headers {
+		distance := math.Abs(header.X - x)
+		if distance < bestDistance {
+			bestDistance = distance
+			nearest = header
+		}
+		for j := i + 1; j < len(headers); j++ {
+			gap := math.Abs(header.X - headers[j].X)
+			if gap > 0 && gap < minimumGap {
+				minimumGap = gap
 			}
-			hasUnit := len(m) > 2 && strings.TrimSpace(m[2]) != ""
-			// Sin unidad, solo se aceptan números con decimales (pesos de báscula).
-			if !hasUnit && !strings.ContainsAny(m[1], ".,") {
-				continue
-			}
-			label := strings.TrimSpace(weightRegex.ReplaceAllString(line, ""))
-			candidates = append(candidates, candidate{weight: value, label: label})
+		}
+	}
+	if minimumGap == math.MaxFloat64 || bestDistance > minimumGap/2+0.02 {
+		return ocrLine{}, false
+	}
+	return nearest, true
+}
+
+func nearestProductLabel(y float64, labels []ocrLine) (ocrLine, bool) {
+	const maxVerticalDistance = 0.035
+	var nearest ocrLine
+	matched := false
+	bestDistance := maxVerticalDistance
+	for _, label := range labels {
+		distance := label.Y - y
+		if distance < 0 {
+			distance = -distance
+		}
+		if distance <= bestDistance {
+			bestDistance = distance
+			nearest = label
+			matched = true
+		}
+	}
+	return nearest, matched
+}
+
+func extractLineWeighings(line string, allowBareInteger bool, confidence float64, itemName string) []detectedWeighing {
+	matches := weightRegex.FindAllStringSubmatch(line, -1)
+	hasExplicitUnit := false
+	for _, match := range matches {
+		if len(match) > 2 && strings.TrimSpace(match[2]) != "" {
+			hasExplicitUnit = true
+			break
 		}
 	}
 
-	seen := make(map[string]bool)
-	for _, c := range candidates {
-		key := strconv.FormatFloat(c.weight, 'f', 3, 64)
-		if seen[key] {
+	out := make([]detectedWeighing, 0, len(matches))
+	for _, match := range matches {
+		value, err := parseWeight(match[1])
+		if err != nil || value <= 0 || value > 500 {
 			continue
 		}
-		seen[key] = true
-		analysis.Weighings = append(analysis.Weighings, PhotoWeighing{WeightKg: c.weight, Label: c.label})
-		analysis.TotalKg += c.weight
+		hasUnit := len(match) > 2 && strings.TrimSpace(match[2]) != ""
+		if hasExplicitUnit && !hasUnit {
+			continue
+		}
+		if !hasUnit && !strings.ContainsAny(match[1], ".,") &&
+			(!allowBareInteger || !bareIntegerLineRegex.MatchString(strings.TrimSpace(line))) {
+			continue
+		}
+		label := strings.Trim(strings.TrimSpace(weightRegex.ReplaceAllString(line, "")), " +:;,-._")
+		out = append(out, detectedWeighing{
+			weighing: PhotoWeighing{
+				WeightKg:   value,
+				Label:      label,
+				ItemName:   itemName,
+				Confidence: confidence,
+			},
+		})
 	}
+	return out
+}
 
+func finalizePhotoAnalysis(analysis *PhotoAnalysis, detected []detectedWeighing) *PhotoAnalysis {
+	sort.SliceStable(detected, func(i, j int) bool {
+		return detected[i].rowY < detected[j].rowY
+	})
+	for start := 0; start < len(detected); {
+		end := start + 1
+		for end < len(detected) && detected[end].rowY-detected[start].rowY <= 0.015 {
+			end++
+		}
+		sort.SliceStable(detected[start:end], func(i, j int) bool {
+			if detected[start+i].x != detected[start+j].x {
+				return detected[start+i].x < detected[start+j].x
+			}
+			return detected[start+i].y < detected[start+j].y
+		})
+		start = end
+	}
+	for _, candidate := range detected {
+		analysis.Weighings = append(analysis.Weighings, candidate.weighing)
+		analysis.TotalKg += candidate.weighing.WeightKg
+	}
 	return analysis
 }
 

@@ -21,11 +21,8 @@ export interface FormElement {
   bg?: string;      // color de fondo (rect) o de cabecera (weighing/table)
   src?: string;     // imagen (dataURL) para type=image
   label?: string;   // rótulo del bloque de pesaje
-  slots?: number;   // casillas (weighing) o columnas de pesaje (table)
-  /**
-   * Filas de la tabla de pesajes (cortes/productos). La fila especial
-   * `{items}` se expande a los productos de la recepción al imprimir.
-   */
+  slots?: number;   // casillas (weighing) o filas de pesaje (table)
+  /** Columnas de producto de la tabla. `{items}` se expande a los productos de la recepción. */
   rows?: string[];
 }
 
@@ -49,7 +46,7 @@ export const FORM_COLORS = {
   muted: '#64748b',    // textos secundarios
 };
 
-/** Plantilla por defecto con presencia visual: banda oscura, bloques con cabecera y filas alternas. */
+/** Plantilla por defecto con productos en columnas y pesajes en filas. */
 export function defaultFormTemplate(): FormTemplate {
   return {
     name: 'Formato de recepción',
@@ -64,13 +61,13 @@ export function defaultFormTemplate(): FormTemplate {
       { id: 'fecha', type: 'text', x: 130, y: 20, w: 66, h: 6, text: '{fecha}', fontSize: 9, color: '#cbd5e1', align: 'right' },
 
       // Datos de la recepción
-      { id: 'proveedor', type: 'text', x: 14, y: 42, w: 120, h: 8, text: 'Proveedor: ____________________________', fontSize: 10, color: FORM_COLORS.ink },
-      { id: 'temp', type: 'text', x: 150, y: 42, w: 46, h: 8, text: 'Temp.: ______ °C', fontSize: 10, color: FORM_COLORS.ink, align: 'right' },
+      { id: 'proveedor', type: 'text', x: 14, y: 42, w: 120, h: 8, text: 'Proveedor: {proveedor}', fontSize: 10, color: FORM_COLORS.ink },
+      { id: 'temp', type: 'text', x: 150, y: 42, w: 46, h: 8, text: 'Temp.: {temperatura} °C', fontSize: 10, color: FORM_COLORS.ink, align: 'right' },
       { id: 'line1', type: 'line', x: 14, y: 52, w: 182, h: 0, color: FORM_COLORS.muted },
 
-      // Tabla de pesajes (filas = cortes/productos dinámicos, columnas = pesajes)
+      // Tabla de pesajes: una columna por producto y una fila por pesaje.
       {
-        id: 'weigh-table', type: 'table', x: 14, y: 60, w: 182, h: 170, slots: 10, bg: FORM_COLORS.accent,
+        id: 'weigh-table', type: 'table', x: 14, y: 60, w: 182, h: 170, slots: 10, bg: '#243754',
         rows: ['{items}'],
       },
 

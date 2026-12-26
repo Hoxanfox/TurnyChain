@@ -13,6 +13,7 @@ type ReceptionService interface {
 	Create(userID uuid.UUID, rec *domain.Reception) (*domain.Reception, error)
 	Update(id uuid.UUID, rec *domain.Reception) (*domain.Reception, error)
 	Get(id uuid.UUID) (*domain.Reception, error)
+	GetByFolio(folio string) (*domain.Reception, error)
 	List(limit, offset int) ([]domain.Reception, int, error)
 	Confirm(id uuid.UUID) error
 	Cancel(id uuid.UUID) error
@@ -131,6 +132,10 @@ func (s *receptionService) Update(id uuid.UUID, rec *domain.Reception) (*domain.
 
 func (s *receptionService) Get(id uuid.UUID) (*domain.Reception, error) {
 	return s.repo.GetByID(id)
+}
+
+func (s *receptionService) GetByFolio(folio string) (*domain.Reception, error) {
+	return s.repo.GetByFolio(folio)
 }
 
 func (s *receptionService) List(limit, offset int) ([]domain.Reception, int, error) {

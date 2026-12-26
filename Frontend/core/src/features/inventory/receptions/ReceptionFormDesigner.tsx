@@ -87,9 +87,9 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
     setSelectedId(base.id);
   };
 
-  // Inserta una fila (corte/producto) en la tabla de pesajes: en la tabla
+  // Inserta una columna (producto) en la tabla de pesajes: en la tabla
   // seleccionada, o en la primera si no hay selección.
-  const addProductRow = (name: string) => {
+  const addProductColumn = (name: string) => {
     const target = selected?.type === 'table'
       ? selected
       : template.elements.find((el) => el.type === 'table');
@@ -163,13 +163,87 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
   // Altura de fuente en px equivalente a los puntos del PDF.
   const pt = (size: number) => `${Math.max(size * 0.3528 * scale, 8)}px`;
 
-  // Filas visibles de la tabla en el preview: expande `{items}` y, si no hay
-  // filas, muestra 8 renglones en blanco igual que el PDF.
-  const tablePreviewRows = (el: FormElement): string[] => {
+  // Columnas visibles de producto: expande `{items}` y muestra cuatro
+  // columnas vacías para que el formato también sirva como plantilla manual.
+  const tablePreviewProducts = (el: FormElement): string[] => {
     const expanded = (el.rows ?? []).flatMap((r) =>
-      r === '{items}' ? (itemNames.length > 0 ? itemNames : ['Productos de la recepción']) : [r],
+      r === '{items}' ? itemNames : [r],
+    ).filter((name) => name.trim());
+    return expanded.length > 0 ? expanded : Array.from({ length: 4 }, (_, i) => `Producto ${i + 1}`);
+  };
+
+  const renderTablePreview = (el: FormElement) => {
+    const products = tablePreviewProducts(el);
+    const indexWidth = Math.min(26, Math.max(20, el.w * 0.18));
+    const gridTemplateColumns = `${indexWidth * scale}px repeat(${products.length}, minmax(0, 1fr))`;
+    const weighingRows = Math.min(Math.max(el.slots ?? 10, 1), MAX_WEIGHING_SLOTS);
+
+    return (
+      <div className="flex h-full w-full flex-col overflow-hidden border border-slate-700 bg-white">
+        <div
+          className="grid shrink-0 border-b border-slate-700 text-white"
+          style={{ gridTemplateColumns, background: el.bg ?? FORM_COLORS.accent, height: 11 * scale }}
+        >
+          <div className="flex items-center justify-center border-r border-slate-500 px-1 text-center font-bold" style={{ fontSize: pt(7) }}>
+            N.º / PESAJE
+          </div>
+          {products.map((name, index) => (
+            <div
+              key={`${name}-${index}`}
+              title={name}
+              className="flex min-w-0 items-center justify-center border-r border-slate-500 px-1 text-center font-bold last:border-r-0"
+              style={{ fontSize: pt(7) }}
+            >
+              <span className="truncate">{name}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {Array.from({ length: weighingRows }).map((_, index) => (
+            <div
+              key={index}
+              className="grid min-h-0 flex-1 border-b border-slate-500 last:border-b-0"
+              style={{ gridTemplateColumns }}
+            >
+              <div
+                className="flex items-center justify-center border-r border-slate-500 px-1 text-center font-medium text-slate-600"
+                style={{ fontSize: pt(6.5), background: index % 2 === 1 ? FORM_COLORS.stripe : '#ffffff' }}
+              >
+                Pesaje {String(index + 1).padStart(2, '0')}
+              </div>
+              {products.map((name, productIndex) => (
+                <div
+                  key={`${name}-${productIndex}`}
+                  className="border-r border-slate-500 last:border-r-0"
+                  style={{ background: index % 2 === 1 ? FORM_COLORS.stripe : '#ffffff' }}
+                />
+              ))}
+            </div>
+          ))}
+          {['TOTAL (kg)', 'BOLSAS'].map((label, rowIndex) => (
+            <div
+              key={label}
+              className="grid shrink-0 border-b border-slate-700 last:border-b-0"
+              style={{
+                gridTemplateColumns,
+                background: rowIndex === 0 ? '#eaf0ff' : '#f8fafc',
+                height: (rowIndex === 0 ? 9 : 8) * scale,
+              }}
+            >
+              <div
+                className="flex items-center justify-center border-r border-slate-700 px-1 text-center font-bold text-indigo-900"
+                style={{ fontSize: pt(6.5) }}
+              >
+                {label}
+              </div>
+              {products.map((name, productIndex) => (
+                <div key={`${name}-${productIndex}`} className="border-r border-slate-700 last:border-r-0" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     );
-    return expanded.length > 0 ? expanded : Array.from({ length: 8 }, () => '');
   };
 
   const rootClass = onClose
@@ -307,39 +381,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                   </div>
                 )}
 
-                {el.type === 'table' && (
-                  <div className="flex h-full w-full flex-col overflow-hidden rounded border border-slate-300">
-                    <div className="flex" style={{ background: el.bg ?? FORM_COLORS.accent }}>
-                      <div className="px-2 py-1 text-white" style={{ width: '30%', fontSize: pt(8), fontWeight: 700 }}>
-                        PRODUCTO
-                      </div>
-                      <div className="flex-1 py-1 text-center text-white" style={{ fontSize: pt(8), fontWeight: 700 }}>
-                        PESAJES
-                      </div>
-                    </div>
-                    <div className="flex flex-1 flex-col">
-                      {tablePreviewRows(el).map((rowName, i) => (
-                        <div
-                          key={i}
-                          className="flex flex-1 border-b border-slate-200 last:border-b-0"
-                          style={{ background: i % 2 === 1 ? FORM_COLORS.stripe : '#ffffff' }}
-                        >
-                          <div
-                            className="flex items-center border-r border-slate-300 px-2 text-slate-800"
-                            style={{ width: '30%', fontSize: pt(8), fontWeight: 600 }}
-                          >
-                            {rowName}
-                          </div>
-                          <div className="flex flex-1">
-                            {Array.from({ length: Math.min(el.slots ?? 10, MAX_WEIGHING_SLOTS) }).map((_, j) => (
-                              <div key={j} className="flex-1 border-l border-slate-200 first:border-l-0" />
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {el.type === 'table' && renderTablePreview(el)}
               </div>
             );
           })}
@@ -351,15 +393,15 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
           {itemNames.length > 0 && (
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4">
               <h3 className="mb-1 text-sm font-bold text-slate-900">Productos de la recepción</h3>
-              <p className="mb-2 text-xs text-slate-500">Toca uno para agregarlo como fila de la tabla de cortes.</p>
+              <p className="mb-2 text-xs text-slate-500">Toca uno para agregarlo como columna de producto.</p>
               <div className="space-y-1.5">
                 {itemNames.map((name, idx) => (
                   <button
                     key={`${name}-${idx}`}
-                    onClick={() => addProductRow(name)}
+                    onClick={() => addProductColumn(name)}
                     className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                   >
-                    + Fila en la tabla: {name}
+                    + Columna: {name}
                   </button>
                 ))}
               </div>
@@ -461,7 +503,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                 {selected.type === 'table' && (
                   <>
                     <label className="block font-semibold text-slate-500">
-                      Columnas de pesaje (1-{MAX_WEIGHING_SLOTS})
+                      Filas de pesaje (1-{MAX_WEIGHING_SLOTS})
                       <input
                         type="number"
                         min={1}
@@ -472,15 +514,15 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
                       />
                     </label>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
-                      <p className="font-semibold text-slate-500">Filas ({selected.rows?.length ?? 0})</p>
+                      <p className="font-semibold text-slate-500">Productos ({selected.rows?.length ?? 0})</p>
                       <p className="mt-0.5 line-clamp-3 text-slate-400">
-                        {(selected.rows ?? []).map((r) => (r === '{items}' ? 'Productos de la recepción' : r)).join(' · ') || 'Sin filas'}
+                        {(selected.rows ?? []).map((r) => (r === '{items}' ? 'Productos de cada recepción' : r)).join(' · ') || 'Sin productos'}
                       </p>
                       <button
                         onClick={() => setTableEditorOpen(true)}
                         className="mt-2 w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                       >
-                        ✏️ Editar cortes de la tabla
+                        ✏️ Editar productos de la tabla
                       </button>
                     </div>
                   </>
@@ -540,7 +582,7 @@ const ReceptionFormDesigner: React.FC<ReceptionFormDesignerProps> = ({ itemNames
         </div>
       </div>
 
-      {/* Modal: diseñar las filas (cortes) de la tabla */}
+      {/* Modal: diseñar las columnas de producto de la tabla */}
       {selected?.type === 'table' && (
         <TableRowsModal
           open={tableEditorOpen}

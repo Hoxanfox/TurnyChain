@@ -2,15 +2,17 @@ import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import type { FormTemplate } from './formTemplate';
 import { FORM_COLORS, MAX_WEIGHING_SLOTS } from './formTemplate';
-import type { Reception } from '../api/receptionsAPI';
+import type { Reception, ReceptionItem } from '../api/receptionsAPI';
 
 /**
- * Genera el PDF de formatos de recepción: una hoja por recepción, cada una
- * con su folio, su QR y los bloques de pesaje con sus casillas.
+ * Genera copias del formato de una recepción, usando el mismo folio y QR en
+ * cada hoja y precargando los datos que ya están guardados.
  *
  * Placeholders disponibles en los textos de la plantilla:
  *   {folio}   -> folio de la recepción (REC-2026-000123)
  *   {fecha}   -> fecha de creación (DD/MM/YYYY HH:mm)
+ *   {proveedor} -> proveedor registrado
+ *   {temperatura} -> temperatura registrada
  *   {item:N}  -> nombre del producto N (empezando en 0)
  */
 
@@ -21,10 +23,16 @@ function fmtFecha(iso: string): string {
 }
 
 function interpolate(text: string, rec: Reception): string {
+  const supplier = rec.supplier_name.trim() || '____________________________';
+  const temperature = rec.temperature_c == null ? '______' : String(rec.temperature_c);
   return text
     .replace(/\{folio\}/g, rec.folio)
     .replace(/\{fecha\}/g, fmtFecha(rec.created_at))
-    .replace(/\{item:(\d+)\}/g, (_m, idx) => rec.items[Number(idx)]?.item_name ?? '');
+    .replace(/\{proveedor\}/g, () => supplier)
+    .replace(/\{temperatura\}/g, () => temperature)
+    .replace(/(Proveedor:\s*)_+/gi, (_match, prefix: string) => `${prefix}${supplier}`)
+    .replace(/(Temp\.\s*:?\s*)_+/i, (_match, prefix: string) => `${prefix}${temperature}`)
+    .replace(/\{item:(\d+)\}/g, (_m, idx: string) => rec.items[Number(idx)]?.item_name ?? '');
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -136,49 +144,144 @@ async function renderPage(doc: jsPDF, t: FormTemplate, rec: Reception, pageIndex
       }
 
       case 'table': {
-        // Tabla PRODUCTO | PESAJES: una fila por corte/producto y una columna
-        // por pesaje (casillas en blanco para marcar a mano). La fila `{items}`
-        // se reemplaza por los productos reales de la recepción.
-        const expanded = (el.rows ?? []).flatMap((r) =>
-          r === '{items}' ? rec.items.map((it) => it.item_name) : [r],
+        const configuredProducts = (el.rows ?? []).flatMap((row) =>
+          row === '{items}' ? rec.items.map((item) => item.item_name) : [row],
         );
-        const rows = expanded.length > 0 ? expanded : Array.from({ length: 8 }, () => '');
-        const cols = Math.min(Math.max(el.slots ?? 10, 1), MAX_WEIGHING_SLOTS);
-        const nameW = el.w * 0.3;
-        const cellW = (el.w - nameW) / cols;
-        const headerH = 8;
-        const rowH = Math.max((el.h - headerH) / rows.length, 6);
+        const availableItems = new Map<string, ReceptionItem[]>();
+        rec.items.forEach((item) => {
+          const key = item.item_name.trim().toLocaleLowerCase();
+          const matches = availableItems.get(key);
+          if (matches) matches.push(item);
+          else availableItems.set(key, [item]);
+        });
+        const products = configuredProducts
+          .map((name) => {
+            const matches = availableItems.get(name.trim().toLocaleLowerCase());
+            return { name, item: matches?.shift() };
+          })
+          .filter((product) => product.name.trim());
+        const columns = products.length > 0
+          ? products
+          : Array.from({ length: 4 }, (_, index) => ({ name: `PRODUCTO ${index + 1}`, item: undefined }));
+        const configuredRows = Math.min(Math.max(el.slots ?? 10, 1), MAX_WEIGHING_SLOTS);
+        const weighingRows = Math.max(
+          configuredRows,
+          ...columns.map((column) => column.item?.weighings.length ?? 0),
+        );
+        const indexW = Math.min(26, Math.max(20, el.w * 0.18));
+        const cellW = (el.w - indexW) / columns.length;
+        const headerH = 11;
+        const totalH = 9;
+        const countH = 8;
+        const rowH = Math.max((el.h - headerH - totalH - countH) / weighingRows, 5);
+        const tableH = headerH + rowH * weighingRows + totalH + countH;
 
-        // Cabecera: PRODUCTO | PESAJES
         const [br, bg, bb] = hexToRgb(el.bg ?? FORM_COLORS.accent);
         doc.setFillColor(br, bg, bb);
         doc.rect(el.x, el.y, el.w, headerH, 'F');
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.text('PRODUCTO', el.x + 2, el.y + headerH / 2 + 1.2);
-        doc.text('PESAJES', el.x + nameW + (el.w - nameW) / 2, el.y + headerH / 2 + 1.2, { align: 'center' });
+        doc.setFontSize(6.5);
+        doc.text('N.º / PESAJE', el.x + indexW / 2, el.y + headerH / 2 + 1, { align: 'center' });
+        columns.forEach((column, index) => {
+          const fontSize = Math.max(5.5, Math.min(8, cellW * 0.2));
+          const lines = doc.splitTextToSize(column.name.toLocaleUpperCase(), Math.max(cellW - 2, 8)).slice(0, 2);
+          const lineStep = fontSize * 0.42;
+          const firstLineY = el.y + (headerH - lines.length * lineStep) / 2 + lineStep;
+          doc.setFontSize(fontSize);
+          doc.text(lines, el.x + indexW + index * cellW + cellW / 2, firstLineY, {
+            align: 'center',
+            maxWidth: cellW - 2,
+          });
+        });
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        rows.forEach((name, i) => {
-          const ry = el.y + headerH + i * rowH;
-          if (i % 2 === 1) {
+        const bodyY = el.y + headerH;
+        for (let row = 0; row < weighingRows; row++) {
+          const ry = bodyY + row * rowH;
+          if (row % 2 === 1) {
             const [sr, sg, sb] = hexToRgb(FORM_COLORS.stripe);
             doc.setFillColor(sr, sg, sb);
-            doc.rect(el.x, ry, el.w, rowH, 'F');
+          } else {
+            doc.setFillColor(255, 255, 255);
           }
-          // Rejilla de la tabla.
-          doc.setDrawColor(203, 213, 225);
-          doc.setLineWidth(0.15);
-          doc.rect(el.x, ry, el.w, rowH);
-          doc.line(el.x + nameW, ry, el.x + nameW, ry + rowH);
-          for (let c = 1; c < cols; c++) {
-            doc.line(el.x + nameW + c * cellW, ry, el.x + nameW + c * cellW, ry + rowH);
-          }
-          doc.setTextColor(30, 41, 59);
-          doc.text(name, el.x + 2, ry + rowH / 2 + 1.2);
+          doc.rect(el.x, ry, el.w, rowH, 'F');
+          doc.setFontSize(7);
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Pesaje ${String(row + 1).padStart(2, '0')}`, el.x + indexW / 2, ry + rowH / 2 + 1, {
+            align: 'center',
+            maxWidth: indexW - 2,
+          });
+
+          columns.forEach((column, index) => {
+            const weighing = column.item?.weighings[row];
+            if (!weighing) return;
+            const value = Number(weighing.weight_kg).toLocaleString('es-CO', {
+              maximumFractionDigits: 3,
+            });
+            doc.setTextColor(15, 23, 42);
+            doc.setFontSize(8);
+            doc.text(
+              value,
+              el.x + indexW + index * cellW + cellW / 2,
+              ry + rowH / 2 + 1,
+              { align: 'center', maxWidth: cellW - 2 },
+            );
+          });
+        }
+
+        const totalsY = bodyY + weighingRows * rowH;
+        const [tr, tg, tb] = hexToRgb('#eaf0ff');
+        doc.setFillColor(tr, tg, tb);
+        doc.rect(el.x, totalsY, el.w, totalH, 'F');
+        doc.setFillColor(248, 250, 252);
+        doc.rect(el.x, totalsY + totalH, el.w, countH, 'F');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(30, 58, 138);
+        doc.text('TOTAL (kg)', el.x + indexW / 2, totalsY + totalH / 2 + 1, { align: 'center' });
+        doc.text('BOLSAS', el.x + indexW / 2, totalsY + totalH + countH / 2 + 1, { align: 'center' });
+        columns.forEach((column, index) => {
+          const weightTotal = column.item?.weighings.length
+            ? column.item.weighings.reduce((sum, weighing) => sum + (Number(weighing.weight_kg) || 0), 0)
+            : Number(column.item?.total_weight_kg) || 0;
+          const bagCount = column.item
+            ? column.item.weighings.length || Number(column.item.bag_count) || 0
+            : 0;
+          const centerX = el.x + indexW + index * cellW + cellW / 2;
+          doc.setFontSize(7);
+          doc.text(
+            column.item ? weightTotal.toLocaleString('es-CO', { maximumFractionDigits: 3 }) : '—',
+            centerX,
+            totalsY + totalH / 2 + 1,
+            { align: 'center', maxWidth: cellW - 2 },
+          );
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.5);
+          doc.text(column.item ? String(bagCount) : '—', centerX, totalsY + totalH + countH / 2 + 1, {
+            align: 'center',
+            maxWidth: cellW - 2,
+          });
+          doc.setFont('helvetica', 'bold');
         });
+
+        // Draw the full grid last so every product and weighing cell has a clear boundary.
+        doc.setDrawColor(52, 68, 90);
+        doc.setLineWidth(0.25);
+        doc.rect(el.x, el.y, el.w, tableH);
+        for (let column = 1; column < columns.length; column++) {
+          const x = el.x + indexW + column * cellW;
+          doc.line(x, el.y, x, el.y + tableH);
+        }
+        doc.line(el.x + indexW, el.y, el.x + indexW, el.y + tableH);
+        const rowBoundaries = [
+          bodyY,
+          ...Array.from({ length: weighingRows }, (_, index) => bodyY + (index + 1) * rowH),
+          totalsY + totalH,
+        ];
+        rowBoundaries.forEach((y) => doc.line(el.x, y, el.x + el.w, y));
+
         doc.setTextColor(0);
         break;
       }
