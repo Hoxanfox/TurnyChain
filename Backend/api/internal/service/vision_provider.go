@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -61,6 +62,47 @@ func newOpenAICompatibleProvider(baseURL, model, apiKey string) *openaiCompatibl
 
 func (p *openaiCompatibleProvider) Name() string { return p.model }
 
+// doWithRetry envía la petición con un reintento ante fallos transitorios
+// (errores de red o 5xx). Los 4xx son del cliente y no se repiten: reintentar
+// una key inválida o un prompt rechazado solo gasta tiempo y dinero.
+func (p *openaiCompatibleProvider) doWithRetry(ctx context.Context, requestBody []byte) (*http.Response, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(requestBody))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+p.apiKey)
+
+		resp, err := p.client.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("la API de visión no respondió: %w", err)
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			// Cuerpo consumido y cerrado antes del reintento.
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			lastErr = fmt.Errorf("la API de visión respondió %d", resp.StatusCode)
+			continue
+		}
+		return resp, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("la API de visión no respondió")
+	}
+	return nil, lastErr
+}
+
 func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, filename string) (*PhotoAnalysis, error) {
 	if p.baseURL == "" || p.model == "" || p.apiKey == "" {
 		return nil, fmt.Errorf("API de visión incompleta (falta base_url, model o api key)")
@@ -91,16 +133,9 @@ func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, fi
 		return nil, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
+	resp, err := p.doWithRetry(ctx, body)
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.apiKey)
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("la API de visión no respondió: %w", err)
 	}
 	defer resp.Body.Close()
 

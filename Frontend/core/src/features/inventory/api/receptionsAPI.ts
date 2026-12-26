@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { compressImage } from '../../../utils/imageUtils';
+import { settingsAPI } from '../../settings/api/settingsAPI';
 
 const API_URL = '/api';
 
@@ -47,6 +48,8 @@ export interface PhotoAnalysis {
   fallback?: boolean;
   /** Motivo del respaldo (error de la API), para avisar al usuario. */
   fallback_reason?: string;
+  /** true si la lectura salió del caché (la misma foto no se paga dos veces). */
+  cached?: boolean;
 }
 
 /** Resultado de un motor en la comparación de la Fase 2 (Admin). */
@@ -76,6 +79,27 @@ export interface StockBag {
 }
 
 const auth = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+
+// Lado máximo (px) de la foto que sube a la lectura de fotos (setting
+// vision_max_side_px). Menos píxeles = menos tokens y latencia; se cachea
+// unos minutos para no consultar settings en cada lectura.
+const DEFAULT_VISION_MAX_SIDE = 1600;
+let visionMaxSideCache: { value: number; fetchedAt: number } | null = null;
+
+const resolveVisionMaxSide = async (): Promise<number> => {
+  if (visionMaxSideCache && Date.now() - visionMaxSideCache.fetchedAt < 5 * 60 * 1000) {
+    return visionMaxSideCache.value;
+  }
+  try {
+    const setting = await settingsAPI.getSetting('vision_max_side_px');
+    const parsed = Number(setting?.value);
+    const value = Number.isFinite(parsed) && parsed >= 320 && parsed <= 4096 ? parsed : DEFAULT_VISION_MAX_SIDE;
+    visionMaxSideCache = { value, fetchedAt: Date.now() };
+    return value;
+  } catch {
+    return visionMaxSideCache?.value ?? DEFAULT_VISION_MAX_SIDE;
+  }
+};
 
 export const receptionsAPI = {
   create: async (data: Partial<Reception>, token: string): Promise<Reception> => {
@@ -131,7 +155,7 @@ export const receptionsAPI = {
   },
   analyzePhoto: async (file: File, token: string): Promise<PhotoAnalysis> => {
     // Comprime antes de subir: menos tokens en la API de visión y menos latencia.
-    const compressed = await compressImage(file, 1600, 0.85);
+    const compressed = await compressImage(file, await resolveVisionMaxSide(), 0.85);
     const formData = new FormData();
     formData.append('photo', compressed);
     const response = await axios.post<PhotoAnalysis>(`${API_URL}/receptions/analyze-photo`, formData, {
@@ -140,7 +164,7 @@ export const receptionsAPI = {
     return response.data;
   },
   comparePhoto: async (file: File, token: string): Promise<VisionComparison> => {
-    const compressed = await compressImage(file, 1600, 0.85);
+    const compressed = await compressImage(file, await resolveVisionMaxSide(), 0.85);
     const formData = new FormData();
     formData.append('photo', compressed);
     const response = await axios.post<VisionComparison>(`${API_URL}/receptions/analyze-photo/compare`, formData, {

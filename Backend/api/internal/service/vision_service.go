@@ -48,6 +48,8 @@ type PhotoAnalysis struct {
 	// (modo auto). FallbackReason trae el motivo, para avisar al usuario.
 	Fallback       bool   `json:"fallback,omitempty"`
 	FallbackReason string `json:"fallback_reason,omitempty"`
+	// Cached marca las lecturas repetidas: la misma foto no se paga dos veces.
+	Cached bool `json:"cached,omitempty"`
 }
 
 // VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
@@ -60,6 +62,7 @@ type visionService struct {
 	baseURL  string
 	client   *http.Client
 	settings SettingService
+	cache    *analysisCache
 }
 
 // Valores por defecto de la cadena de visión: Gemini vía su endpoint
@@ -101,6 +104,16 @@ func (s *visionService) resolveSetting(key, fallback string) string {
 	return fallback
 }
 
+// visionTimeout es el tope de espera de la lectura (setting
+// vision_timeout_seconds / VISION_TIMEOUT_SECONDS, default 45 s).
+func (s *visionService) visionTimeout() time.Duration {
+	secs, err := strconv.Atoi(s.resolveSetting("vision_timeout_seconds", "45"))
+	if err != nil || secs <= 0 || secs > 300 {
+		secs = 45
+	}
+	return time.Duration(secs) * time.Second
+}
+
 // NewVisionService crea el servicio de visión. settings puede ser nil (solo
 // se leerán las variables de entorno).
 func NewVisionService(settings SettingService) VisionService {
@@ -112,6 +125,7 @@ func NewVisionService(settings SettingService) VisionService {
 		baseURL:  strings.TrimRight(base, "/"),
 		client:   &http.Client{Timeout: 120 * time.Second},
 		settings: settings,
+		cache:    newAnalysisCache(100),
 	}
 }
 
@@ -130,8 +144,18 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	}
 
 	cfg := s.loadConfig()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), s.visionTimeout())
 	defer cancel()
+
+	// Caché: la misma foto con la misma configuración no se paga dos veces.
+	cacheKey := ""
+	if s.cache != nil {
+		cacheKey = s.cache.key(image, cfg.Mode+"|"+cfg.BaseURL+"|"+cfg.Model)
+		if cached, ok := s.cache.Get(cacheKey); ok {
+			cached.Cached = true
+			return &cached, nil
+		}
+	}
 
 	fallbackReason := ""
 
@@ -141,6 +165,9 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 		analysis, apiErr := provider.Analyze(ctx, image, filename)
 		if apiErr == nil {
 			analysis.Engine = provider.Name()
+			if cacheKey != "" {
+				s.cache.Put(cacheKey, *analysis)
+			}
 			return analysis, nil
 		}
 		if cfg.Mode == "api" {
@@ -163,6 +190,9 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	if fallbackReason != "" {
 		analysis.Fallback = true
 		analysis.FallbackReason = fallbackReason
+	}
+	if cacheKey != "" {
+		s.cache.Put(cacheKey, *analysis)
 	}
 	return analysis, nil
 }
@@ -311,7 +341,7 @@ func (s *visionService) CompareEngines(filename string, content io.Reader) (*Vis
 	// Motor 1: API de visión en la nube.
 	cloudStart := time.Now()
 	if cfg.APIKey != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), s.visionTimeout())
 		provider := newOpenAICompatibleProvider(cfg.BaseURL, cfg.Model, cfg.APIKey)
 		analysis, apiErr := provider.Analyze(ctx, image, filename)
 		cancel()
