@@ -228,6 +228,9 @@ func (h *ReceptionHandler) BagMovement(c *fiber.Ctx) error {
 // AnalyzePhoto lee una foto con la cadena de visión (API de nube con respaldo
 // en el OCR local) y devuelve los pesos detectados para precargar la recepción.
 func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
+	if userID, err := receptionUserFromLocals(c); err == nil && !photoLimiter.allow(userID.String()) {
+		return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "Demasiadas lecturas de fotos: espera un minuto y vuelve a intentar."})
+	}
 	file, err := c.FormFile("photo")
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Photo file is required"})
@@ -256,6 +259,9 @@ func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
 // (herramienta de evaluación de la Fase 2 para elegir el motor con datos
 // reales). Solo admin: cada prueba consume la API configurada.
 func (h *ReceptionHandler) ComparePhoto(c *fiber.Ctx) error {
+	if userID, err := receptionUserFromLocals(c); err == nil && !photoLimiter.allow(userID.String()) {
+		return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{"error": "Demasiadas lecturas de fotos: espera un minuto y vuelve a intentar."})
+	}
 	comparator, ok := h.vision.(service.VisionComparator)
 	if !ok {
 		return c.Status(fiber.StatusNotImplemented).JSON(fiber.Map{"error": "Comparación de motores no disponible"})
