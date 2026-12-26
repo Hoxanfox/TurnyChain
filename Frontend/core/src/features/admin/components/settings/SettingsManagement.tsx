@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { settingsAPI } from '../../../settings/api/settingsAPI';
 import type { Setting } from '../../../settings/api/settingsAPI';
 import { PrintCashierTicketToggle } from '../../../settings/components/PrintCashierTicketToggle';
+import VisionSettingsPanel from './VisionSettingsPanel';
 import { FaLock, FaUpload, FaImage, FaQrcode } from 'react-icons/fa';
 import { RINGTONE_PRESETS, playRingtone, setRingtone as applyRingtone, setCustomRingtoneUrl } from '../../../shared/staffCalls/haptics';
 import { useSelector } from 'react-redux';
@@ -248,6 +249,11 @@ const SettingsManagement: React.FC = () => {
         {/* PRINT CASHIER TICKET (setting del servidor) */}
         <div className="md:col-span-2">
           <PrintCashierTicketToggle />
+        </div>
+
+        {/* VISION (IA para leer fotos de la recepcion) */}
+        <div className="md:col-span-2">
+          <VisionSettingsPanel />
         </div>
 
         {/* APP NAME CARD */}

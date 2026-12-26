@@ -45,6 +45,20 @@ export interface PhotoAnalysis {
   engine?: string;
 }
 
+/** Resultado de un motor en la comparación de la Fase 2 (Admin). */
+export interface VisionEngineResult {
+  engine: string;
+  latency_ms: number;
+  analysis?: PhotoAnalysis;
+  error?: string;
+}
+
+/** Misma foto leída por la API de visión y por el OCR local. */
+export interface VisionComparison {
+  cloud: VisionEngineResult;
+  local: VisionEngineResult;
+}
+
 export interface StockBag {
   id: string;
   reception_id?: string;
@@ -117,6 +131,15 @@ export const receptionsAPI = {
     const formData = new FormData();
     formData.append('photo', compressed);
     const response = await axios.post<PhotoAnalysis>(`${API_URL}/receptions/analyze-photo`, formData, {
+      headers: { ...auth(token).headers, 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+  comparePhoto: async (file: File, token: string): Promise<VisionComparison> => {
+    const compressed = await compressImage(file, 1600, 0.85);
+    const formData = new FormData();
+    formData.append('photo', compressed);
+    const response = await axios.post<VisionComparison>(`${API_URL}/receptions/analyze-photo/compare`, formData, {
       headers: { ...auth(token).headers, 'Content-Type': 'multipart/form-data' },
     });
     return response.data;

@@ -252,6 +252,82 @@ func (s *visionService) analyzeWithOCRService(filename string, image []byte) (*P
 	return analysis, nil
 }
 
+// ---------------------------------------------------------------------------
+// Comparación de motores (Fase 2): la misma foto leída por la API de visión y
+// por el OCR local, con latencias, para elegir el motor con datos reales.
+// ---------------------------------------------------------------------------
+
+// VisionEngineResult resume la lectura de un motor en la herramienta de
+// comparación.
+type VisionEngineResult struct {
+	Engine    string         `json:"engine"`
+	LatencyMS int64          `json:"latency_ms"`
+	Analysis  *PhotoAnalysis `json:"analysis,omitempty"`
+	Error     string         `json:"error,omitempty"`
+}
+
+// VisionComparison trae la misma foto leída por los dos motores.
+type VisionComparison struct {
+	Cloud VisionEngineResult `json:"cloud"`
+	Local VisionEngineResult `json:"local"`
+}
+
+// VisionComparator es la comparación de motores. Interfaz aparte (segregación
+// de interfaces) para no acoplar a los consumidores de VisionService.
+type VisionComparator interface {
+	CompareEngines(filename string, content io.Reader) (*VisionComparison, error)
+}
+
+// CompareEngines ejecuta la misma foto contra la API de visión y contra el
+// OCR local, sin importar el modo configurado. Cada motor puede fallar por
+// separado: el error va en su propio resultado.
+func (s *visionService) CompareEngines(filename string, content io.Reader) (*VisionComparison, error) {
+	image, err := io.ReadAll(content)
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo leer la foto: %w", err)
+	}
+	if len(image) == 0 {
+		return nil, fmt.Errorf("la foto está vacía")
+	}
+
+	cfg := s.loadConfig()
+	comparison := &VisionComparison{}
+
+	// Motor 1: API de visión en la nube.
+	cloudStart := time.Now()
+	if cfg.APIKey != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		provider := newOpenAICompatibleProvider(cfg.BaseURL, cfg.Model, cfg.APIKey)
+		analysis, apiErr := provider.Analyze(ctx, image, filename)
+		cancel()
+		comparison.Cloud.LatencyMS = time.Since(cloudStart).Milliseconds()
+		if apiErr != nil {
+			comparison.Cloud.Engine = provider.Name()
+			comparison.Cloud.Error = apiErr.Error()
+		} else {
+			analysis.Engine = provider.Name()
+			comparison.Cloud.Engine = provider.Name()
+			comparison.Cloud.Analysis = analysis
+		}
+	} else {
+		comparison.Cloud.Error = "sin API key configurada (vision_api_key)"
+	}
+
+	// Motor 2: OCR local (Ollama/Qwen2.5-VL o RapidOCR).
+	localStart := time.Now()
+	analysis, localErr := s.analyzeWithOCRService(filename, image)
+	comparison.Local.LatencyMS = time.Since(localStart).Milliseconds()
+	if localErr != nil {
+		comparison.Local.Engine = "ocr-service"
+		comparison.Local.Error = localErr.Error()
+	} else {
+		comparison.Local.Engine = analysis.Engine
+		comparison.Local.Analysis = analysis
+	}
+
+	return comparison, nil
+}
+
 type ocrLine struct {
 	Text  string  `json:"text"`
 	Score float64 `json:"score"`

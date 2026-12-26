@@ -251,3 +251,33 @@ func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
 	}
 	return c.JSON(analysis)
 }
+
+// ComparePhoto ejecuta la misma foto contra la API de visión y el OCR local
+// (herramienta de evaluación de la Fase 2 para elegir el motor con datos
+// reales). Solo admin: cada prueba consume la API configurada.
+func (h *ReceptionHandler) ComparePhoto(c *fiber.Ctx) error {
+	comparator, ok := h.vision.(service.VisionComparator)
+	if !ok {
+		return c.Status(fiber.StatusNotImplemented).JSON(fiber.Map{"error": "Comparación de motores no disponible"})
+	}
+
+	file, err := c.FormFile("photo")
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Photo file is required"})
+	}
+	if file.Size > 15*1024*1024 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "La foto supera los 15 MB"})
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "No se pudo leer la foto"})
+	}
+	defer src.Close()
+
+	comparison, err := comparator.CompareEngines(file.Filename, src)
+	if err != nil {
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(comparison)
+}
