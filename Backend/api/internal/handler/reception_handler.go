@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"strconv"
 
 	"github.com/Hoxanfox/TurnyChain/Backend/api/internal/domain"
@@ -131,6 +132,18 @@ func (h *ReceptionHandler) Get(c *fiber.Ctx) error {
 	return c.JSON(rec)
 }
 
+func (h *ReceptionHandler) GetByFolio(c *fiber.Ctx) error {
+	folio := c.Params("folio")
+	if folio == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Folio is required"})
+	}
+	rec, err := h.service.GetByFolio(folio)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Reception not found"})
+	}
+	return c.JSON(rec)
+}
+
 func (h *ReceptionHandler) Update(c *fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -231,6 +244,9 @@ func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
 
 	analysis, err := h.vision.AnalyzePhoto(file.Filename, src)
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidPhoto) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(analysis)

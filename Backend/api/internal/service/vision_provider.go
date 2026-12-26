@@ -6,88 +6,24 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"mime/multipart"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
 
 // VisionProvider es un motor de lectura de fotos (patrón Strategy): una API
-// de visión en la nube (Gemini, DeepSeek, Qwen-VL...) o el contenedor OCR
-// local. Todas las implementaciones devuelven el mismo PhotoAnalysis, así la
-// cadena de respaldo puede cambiar de motor sin tocar el resto del sistema.
+// de visión en la nube (Gemini, DeepSeek, Qwen-VL...) que complementa el
+// microservicio OCR local (Ollama/Qwen2.5-VL o RapidOCR) que usa el propio
+// visionService como respaldo. Cada implementación devuelve el mismo
+// PhotoAnalysis, así la cadena de respaldo cambia de motor sin tocar nada más.
 type VisionProvider interface {
-	// Name identifica el motor ("gemini-2.5-flash-lite", "ocr-local"...).
+	// Name identifica el motor ("gemini-2.5-flash-lite", "deepseek-flash"...).
 	Name() string
 	Analyze(ctx context.Context, image []byte, filename string) (*PhotoAnalysis, error)
 }
 
 // ---------------------------------------------------------------------------
-// Proveedor 1: OCR local (contenedor "ocr", RapidOCR sobre CPU).
-// Respaldo sin costo ni internet: siempre disponible.
-// ---------------------------------------------------------------------------
-
-type localOCRProvider struct {
-	baseURL string
-	client  *http.Client
-}
-
-func newLocalOCRProvider() *localOCRProvider {
-	base := strings.TrimSpace(os.Getenv("OCR_SERVICE_URL"))
-	if base == "" {
-		base = "http://ocr:8090"
-	}
-	return &localOCRProvider{
-		baseURL: strings.TrimRight(base, "/"),
-		client:  &http.Client{Timeout: 60 * time.Second},
-	}
-}
-
-func (p *localOCRProvider) Name() string { return "ocr-local" }
-
-func (p *localOCRProvider) Analyze(ctx context.Context, image []byte, filename string) (*PhotoAnalysis, error) {
-	// Multipart hacia el microservicio OCR.
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, err := writer.CreateFormFile("file", filename)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := part.Write(image); err != nil {
-		return nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/ocr", body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("servicio OCR no disponible: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("el servicio OCR respondió %d", resp.StatusCode)
-	}
-
-	var payload struct {
-		Text string `json:"text"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("respuesta OCR inválida: %w", err)
-	}
-	return extractWeighings(payload.Text), nil
-}
-
-// ---------------------------------------------------------------------------
-// Proveedor 2: API de visión compatible con OpenAI.
+// Proveedor: API de visión compatible con OpenAI.
 // Funciona con Gemini (endpoint .../v1beta/openai), DeepSeek, Qwen-VL, Groq u
 // OpenRouter: solo cambian vision_base_url + vision_model + vision_api_key.
 // ---------------------------------------------------------------------------
@@ -96,14 +32,15 @@ func (p *localOCRProvider) Analyze(ctx context.Context, image []byte, filename s
 const visionPrompt = `Eres un extractor de datos para una recepción de mercancía. Analiza la foto (puede ser una pantalla de báscula, un ticket de pesaje, una planilla marcada a mano o una etiqueta) y extrae todos los pesos visibles.
 
 Responde ÚNICAMENTE con un JSON válido, sin texto adicional y sin vallas de código, con exactamente esta forma:
-{"weighings":[{"label":"descripción corta del producto o corte","weight_kg":12.4}],"raw_text":"todo el texto legible de la foto"}
+{"weighings":[{"item_name":"producto o corte","label":"descripción corta","weight_kg":12.4}],"raw_text":"todo el texto legible de la foto"}
 
 Reglas:
 - weight_kg siempre en kilogramos: convierte gramos (g) y libras (lb) a kg.
 - Usa punto decimal en los números; no incluyas unidades dentro de weight_kg.
 - No inventes pesos: incluye solo números que sean claramente pesos (con "kg", en una pantalla de báscula, en un ticket de pesaje o junto a un producto).
 - Si un valor no es un peso (precios, fechas, teléfonos), no lo incluyas.
-- label: el producto/corte más cercano al peso; si no hay, deja la cadena vacía.
+- item_name: el producto/corte más cercano al peso; si no hay, deja la cadena vacía.
+- label: la fila o etiqueta del pesaje (por ejemplo "Pesaje 01"); si no hay, deja la cadena vacía.
 - raw_text: transcribe todo el texto legible respetando los saltos de línea.`
 
 type openaiCompatibleProvider struct {
@@ -195,7 +132,7 @@ func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, fi
 	analysis, err := parseVisionJSON(content)
 	if err != nil {
 		// Último recurso: la heurística de regex sobre el texto del modelo.
-		return extractWeighings(content), nil
+		return extractWeighings(content, nil), nil
 	}
 	return analysis, nil
 }
@@ -222,7 +159,7 @@ func messageContent(raw json.RawMessage) string {
 }
 
 // parseVisionJSON interpreta la respuesta del modelo:
-// {"weighings":[{"label":...,"weight_kg":...}],"raw_text":...}.
+// {"weighings":[{"item_name":...,"label":...,"weight_kg":...}],"raw_text":...}.
 // Tolera vallas de código, comas decimales y pesos como cadena; si no logra
 // pesajes en JSON, aplica la heurística de regex sobre el texto.
 func parseVisionJSON(content string) (*PhotoAnalysis, error) {
@@ -240,9 +177,11 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 
 	var parsed struct {
 		Weighings []struct {
-			Label    string    `json:"label"`
-			WeightKg flexFloat `json:"weight_kg"`
-			Weight   flexFloat `json:"weight"`
+			Label      string    `json:"label"`
+			ItemName   string    `json:"item_name"`
+			WeightKg   flexFloat `json:"weight_kg"`
+			Weight     flexFloat `json:"weight"`
+			Confidence flexFloat `json:"confidence"`
 		} `json:"weighings"`
 		RawText string `json:"raw_text"`
 	}
@@ -250,7 +189,11 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 		return nil, fmt.Errorf("JSON del modelo inválido: %w", err)
 	}
 
-	analysis := &PhotoAnalysis{RawText: parsed.RawText, Weighings: []PhotoWeighing{}}
+	analysis := &PhotoAnalysis{
+		RawText:        parsed.RawText,
+		ReceptionFolio: extractReceptionFolio(parsed.RawText),
+		Weighings:      []PhotoWeighing{},
+	}
 	for _, w := range parsed.Weighings {
 		value := float64(w.WeightKg)
 		if value == 0 {
@@ -260,8 +203,10 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 			continue
 		}
 		analysis.Weighings = append(analysis.Weighings, PhotoWeighing{
-			WeightKg: value,
-			Label:    strings.TrimSpace(w.Label),
+			WeightKg:   value,
+			Label:      strings.TrimSpace(w.Label),
+			ItemName:   strings.TrimSpace(w.ItemName),
+			Confidence: float64(w.Confidence),
 		})
 		analysis.TotalKg += value
 	}
@@ -271,7 +216,7 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 		if strings.TrimSpace(text) == "" {
 			text = content
 		}
-		return extractWeighings(text), nil
+		return extractWeighings(text, nil), nil
 	}
 	return analysis, nil
 }

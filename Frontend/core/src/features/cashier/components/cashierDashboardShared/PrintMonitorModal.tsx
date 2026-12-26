@@ -58,7 +58,7 @@ export const PrintMonitorModal: React.FC<PrintMonitorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div className="w-full max-w-3xl lg:max-w-5xl rounded-2xl bg-white shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h3 className="text-lg font-bold text-slate-900">Monitoreo de impresion</h3>

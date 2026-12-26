@@ -9,6 +9,7 @@ import { printersAPI } from './api/printersAPI';
 import { stationsAPI } from '../stations/api/stationsAPI';
 import type { Printer, CreatePrinterRequest, PrinterType } from '../../../../types/printers';
 import type { Station } from '../../../../types/stations';
+import { isUsbDetectionSupported, requestUsbPrinter, formatUsbIds, type UsbPrinterDevice } from '../../../../utils/usbPrinterDetection';
 
 const PrinterManagement: React.FC = () => {
   const [printers, setPrinters] = useState<Printer[]>([]);
@@ -24,6 +25,25 @@ const PrinterManagement: React.FC = () => {
     printer_type: 'escpos',
     station_id: '',
   });
+  const [detectedUsb, setDetectedUsb] = useState<UsbPrinterDevice | null>(null);
+  const [usbError, setUsbError] = useState<string | null>(null);
+  const usbSupported = isUsbDetectionSupported();
+
+  const handleDetectUsb = async () => {
+    setUsbError(null);
+    try {
+      const device = await requestUsbPrinter();
+      if (!device) return; // selector cancelado
+      setDetectedUsb(device);
+      setFormData((prev) => ({
+        ...prev,
+        name: prev.name.trim() ? prev.name : device.productName,
+        printer_type: 'escpos',
+      }));
+    } catch (err: any) {
+      setUsbError(err?.message || 'No se pudo detectar la impresora USB.');
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -283,6 +303,46 @@ const PrinterManagement: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-4">
+              {/* Detección USB (WebUSB) */}
+              <div className="rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-indigo-800 leading-tight">¿Es una impresora USB?</p>
+                    <p className="text-xs text-indigo-600/90">
+                      {usbSupported
+                        ? 'Detéctala para identificarla y precargar el alta.'
+                        : 'La detección USB requiere Chrome o Edge.'}
+                    </p>
+                  </div>
+                  {usbSupported && (
+                    <button
+                      type="button"
+                      onClick={handleDetectUsb}
+                      className="shrink-0 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors"
+                    >
+                      🔌 Detectar USB
+                    </button>
+                  )}
+                </div>
+
+                {detectedUsb && (
+                  <div className="mt-2 rounded-lg bg-white border border-indigo-200 px-3 py-2">
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      ✅ {detectedUsb.productName} {detectedUsb.manufacturerName ? `· ${detectedUsb.manufacturerName}` : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {formatUsbIds(detectedUsb)}
+                      {detectedUsb.serialNumber ? ` · S/N ${detectedUsb.serialNumber}` : ''}
+                    </p>
+                    <p className="text-[11px] text-indigo-600 mt-1">
+                      Completa IP y puerto del destino de impresión (para el agente local usa 127.0.0.1:9100).
+                    </p>
+                  </div>
+                )}
+
+                {usbError && <p className="mt-2 text-xs font-semibold text-red-600">{usbError}</p>}
+              </div>
+
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-2">
                   Nombre *

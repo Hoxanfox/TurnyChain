@@ -462,7 +462,7 @@ func (h *OrderHandler) ManageOrder(c *fiber.Ctx) error {
 }
 
 // UploadPaymentProof maneja subida de imagenes de comprobante y actualiza la orden.
-// Espera multipart/form-data con campos: file (archivo), method (transferencia|efectivo)
+// Espera multipart/form-data con campos: file (archivo, opcional), method (transferencia|efectivo)
 func (h *OrderHandler) UploadPaymentProof(c *fiber.Ctx) error {
 	orderID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -491,11 +491,9 @@ func (h *OrderHandler) UploadPaymentProof(c *fiber.Ctx) error {
 	savedFilePath := ""
 	file, fileErr := c.FormFile("file")
 	if fileErr != nil {
-		if method != "efectivo" {
-			log.Printf("❌ [Handler] Error al obtener archivo: %v", fileErr)
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "file is required for transferencia"})
-		}
-		log.Printf("ℹ️ [Handler] Pago en efectivo sin archivo adjunto para orden %s", orderID.String())
+		// El comprobante es opcional: se acepta el pago sin archivo
+		// (p. ej. con una notificación BREB vinculada o un comprobante generado).
+		log.Printf("ℹ️ [Handler] Pago %s sin archivo adjunto para orden %s", method, orderID.String())
 	} else {
 		log.Printf("   - Archivo recibido: %s (%d bytes)", file.Filename, file.Size)
 
@@ -581,23 +579,25 @@ func (h *OrderHandler) UploadSplitPayments(c *fiber.Ctx) error {
 			fileKey := fmt.Sprintf("proof_%d", i)
 			file, fileErr := c.FormFile(fileKey)
 			if fileErr != nil {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("file %s is required for transferencia", fileKey)})
+				// El comprobante es opcional para transferencias: la evidencia puede ser
+				// una notificación BREB vinculada o un comprobante generado.
+				log.Printf("ℹ️ [Handler] Transferencia %d sin archivo adjunto para orden %s", i+1, orderID.String())
+			} else {
+				if err := os.MkdirAll(uploadDir, os.ModePerm); err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not create upload directory"})
+				}
+
+				ext := filepath.Ext(file.Filename)
+				filename := fmt.Sprintf("order_%s_split_%d_%d%s", orderID.String(), i, time.Now().UnixNano(), ext)
+				destination := filepath.Join(uploadDir, filename)
+
+				if err := c.SaveFile(file, destination); err != nil {
+					return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not save file"})
+				}
+
+				proofPath := "/static/proofs/" + filename
+				payment.PaymentProofPath = &proofPath
 			}
-
-			if err := os.MkdirAll(uploadDir, os.ModePerm); err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not create upload directory"})
-			}
-
-			ext := filepath.Ext(file.Filename)
-			filename := fmt.Sprintf("order_%s_split_%d_%d%s", orderID.String(), i, time.Now().UnixNano(), ext)
-			destination := filepath.Join(uploadDir, filename)
-
-			if err := c.SaveFile(file, destination); err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not save file"})
-			}
-
-			proofPath := "/static/proofs/" + filename
-			payment.PaymentProofPath = &proofPath
 		}
 
 		payments = append(payments, payment)

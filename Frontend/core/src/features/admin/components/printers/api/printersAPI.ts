@@ -55,5 +55,32 @@ export const printersAPI = {
   delete: async (id: string): Promise<void> => {
     await axios.delete(`${API_URL}/${id}`, getAuthConfig());
   },
+
+  // Verificación operativa: conectividad TCP de las impresoras activas (sin imprimir)
+  operationalCheck: async (): Promise<OperationalCheckResponse> => {
+    const response = await axios.get(`${API_URL}/operational-check`, getAuthConfig());
+    return response.data;
+  },
+
+  // Probar impresora (envía un ticket de prueba)
+  test: async (id: string): Promise<{ success: boolean; message?: string; error?: string }> => {
+    const response = await axios.post(`${API_URL}/${id}/test`, {}, getAuthConfig());
+    return response.data;
+  },
 };
+
+export interface PrinterStatus {
+  id: string;
+  name: string;
+  ok: boolean;
+  error?: string;
+}
+
+export interface OperationalCheckResponse {
+  success: boolean;
+  message: string;
+  active_count: number;
+  operational_count: number;
+  printers: PrinterStatus[];
+}
 

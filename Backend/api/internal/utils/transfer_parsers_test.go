@@ -66,6 +66,37 @@ func TestParseTransferEmailNequi(t *testing.T) {
 	}
 }
 
+// $ 30,000 (coma estilo US) son 30 mil, no 30 pesos.
+func TestParseTransferEmailNequiMilesConComa(t *testing.T) {
+	transfer, err := ParseTransferEmail("Recibiste $ 30,000 de Juan Perez el 26 de junio de 2026 a las 10:46 p.m desde el banco Bancolombia.")
+	if err != nil {
+		t.Fatalf("esperaba parsear el correo, obtuve error: %v", err)
+	}
+	if transfer.Amount != 30000.0 {
+		t.Errorf("monto incorrecto: %v (esperado 30000)", transfer.Amount)
+	}
+}
+
+// Los correos bancarios usan espacios duros (NBSP) como separadores.
+func TestParseTransferEmailNequiEspacioDuro(t *testing.T) {
+	transfer, err := ParseTransferEmail("Recibiste $\u00a030.000 de Juan Perez el 26 de junio de 2026 a las 10:46 p.m desde el banco Bancolombia.")
+	if err != nil {
+		t.Fatalf("esperaba parsear el correo, obtuve error: %v", err)
+	}
+	if transfer.Amount != 30000.0 {
+		t.Errorf("monto incorrecto: %v (esperado 30000)", transfer.Amount)
+	}
+
+	// NBSP como separador de miles dentro del número
+	transfer, err = ParseTransferEmail("Recibiste $ 30\u00a0000 de Juan Perez el 26 de junio de 2026 a las 10:46 p.m desde el banco Bancolombia.")
+	if err != nil {
+		t.Fatalf("esperaba parsear el correo, obtuve error: %v", err)
+	}
+	if transfer.Amount != 30000.0 {
+		t.Errorf("monto incorrecto: %v (esperado 30000)", transfer.Amount)
+	}
+}
+
 func TestParseTransferEmailDesconocido(t *testing.T) {
 	if _, err := ParseTransferEmail("Hola, este es un correo personal sin pagos."); err == nil {
 		t.Error("esperaba error para un correo que no es transferencia")
@@ -83,6 +114,13 @@ func TestParseAmountEsCO(t *testing.T) {
 		{"1.234,56", 1234.56}, // coma decimal
 		{"25.000", 25000.0},
 		{"10", 10.0},
+		{"30,000", 30000.0},   // estilo US: coma con grupo de 3 = miles
+		{"1,234,567", 1234567.0},
+		{"1,234.56", 1234.56}, // estilo US: coma miles + punto decimal
+		{"30,00", 30.0},       // coma decimal de 2 cifras
+		{"30,5", 30.5},        // coma decimal de 1 cifra
+		{"30.000.", 30000.0},  // separador colgante al final
+		{"$ 30.000", 30000.0}, // con símbolo de moneda
 	}
 	for _, c := range cases {
 		got, err := parseAmountEsCO(c.raw)

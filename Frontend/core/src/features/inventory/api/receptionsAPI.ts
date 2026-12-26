@@ -37,7 +37,9 @@ export interface Reception {
 
 export interface PhotoAnalysis {
   raw_text: string;
-  weighings: { weight_kg: number; label?: string }[];
+  reception_id?: string;
+  reception_folio?: string;
+  weighings: { weight_kg: number; label?: string; item_name?: string; confidence?: number }[];
   total_kg: number;
   /** Motor que leyó la foto: modelo de la API ("gemini-2.5-flash-lite"...) o "ocr-local". */
   engine?: string;
@@ -69,6 +71,27 @@ export const receptionsAPI = {
   get: async (id: string, token: string): Promise<Reception> => {
     const response = await axios.get<Reception>(`${API_URL}/receptions/${id}`, auth(token));
     return response.data;
+  },
+  getByFolio: async (folio: string, token: string): Promise<Reception | null> => {
+    try {
+      const response = await axios.get<Reception>(
+        `${API_URL}/receptions/folio/${encodeURIComponent(folio)}`,
+        auth(token),
+      );
+      return response.data;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+      throw error;
+    }
+  },
+  getByIdOrNull: async (id: string, token: string): Promise<Reception | null> => {
+    try {
+      const response = await axios.get<Reception>(`${API_URL}/receptions/${id}`, auth(token));
+      return response.data;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+      throw error;
+    }
   },
   list: async (token: string, page = 1, limit = 20): Promise<{ data: Reception[]; total: number }> => {
     const response = await axios.get(`${API_URL}/receptions`, { params: { page, limit }, ...auth(token) });

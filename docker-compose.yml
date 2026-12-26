@@ -64,7 +64,42 @@ services:
     container_name: restaurant_ocr_container
     ports:
       - "8092:8090"
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_VISION_MODEL: ${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
     restart: unless-stopped
+
+  # --- 2.6 OLLAMA VISUAL (opt-in: docker compose --profile vision-llm up -d) ---
+  ollama:
+    image: ollama/ollama:latest
+    container_name: restaurant_ollama_container
+    profiles:
+      - vision-llm
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-model-pull:
+    image: ollama/ollama:latest
+    container_name: restaurant_ollama_model_pull
+    profiles:
+      - vision-llm
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama"]
+    command: ["pull", "${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}"]
+    restart: "no"
 
   # --- 3. FRONTEND (REACT) ---
   frontend:
@@ -127,5 +162,6 @@ services:
 volumes:
   postgres_data:
   uploads_data:
+  ollama_data:
   prometheus_data:
   grafana_data:

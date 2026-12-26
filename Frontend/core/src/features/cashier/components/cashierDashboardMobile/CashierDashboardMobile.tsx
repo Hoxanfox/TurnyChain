@@ -15,7 +15,7 @@ import { useCashierMobileDerivedData } from './hooks/useCashierMobileDerivedData
 import { CashRegisterModal } from './components/cashRegister/CashRegisterModal';
 import { CashierMobileSidebar } from './components/CashierMobileSidebar';
 import { StatusTablesModal } from './components/StatusTablesModal';
-import { TableMapOverviewCard } from './components/TableMapOverviewCard';
+import { TableMapOverviewCard } from '../cashierDashboardShared/TableMapOverviewCard';
 import { FailedPrintQueue } from '../cashierDashboardShared/FailedPrintQueue';
 import { TablePaginationModal } from './components/TablePaginationModal';
 import { LayoutEditorModal } from '../layoutEditor/LayoutEditorModal';
@@ -240,7 +240,7 @@ export const CashierDashboardMobile: React.FC<CashierDashboardMobileProps> = ({
       ) : hasFailed ? (
         <CashierMobileError onRetry={onRetryLoadOrders} />
       ) : (
-        <div className="p-4">
+        <div className="p-4 mx-auto w-full max-w-5xl">
           <TableMapOverviewCard 
             tableNumbers={sortedTableNumbers}
             porCobrarTables={porCobrarTables}

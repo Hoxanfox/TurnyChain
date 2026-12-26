@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { getPrintSettings, savePrintSettings, type PrintSettings } from '../../../../utils/printUtils';
+import { PrintCashierTicketToggle } from '../../../settings/components/PrintCashierTicketToggle';
 
 interface PrintSettingsModalProps {
   isOpen: boolean;
@@ -63,6 +64,9 @@ export const PrintSettingsModal: React.FC<PrintSettingsModalProps> = ({ isOpen, 
 
         {/* Content */}
         <div className="p-6 space-y-6">
+          {/* Comanda de caja automática (setting del servidor, compartido con Admin) */}
+          <PrintCashierTicketToggle />
+
           {/* Modo de impresión */}
           <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm font-semibold text-gray-700">

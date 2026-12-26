@@ -1,10 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MdListAlt, MdAttachMoney, MdWarning, MdCheckCircle, MdCancel } from 'react-icons/md';
 import type { Order } from '../../../../types/orders';
 import OrderGridView from '../../../shared/orders/components/OrderGridView';
 import { QuickProofView } from './QuickProofView';
-import { StationPrintModal } from './StationPrintModal';
 import { formatMoney } from '../../../../utils/formatUtils';
-import { PrintMonitorModal } from './PrintMonitorModal';
+import { FailedPrintModal } from './FailedPrintModal';
+
+// Iconos estáticos de los filtros del gestor de mesas
+// (a nivel de módulo, fuera del render: regla rendering-hoist-jsx de vercel-react-best-practices)
+const FILTER_TAB_ICONS: Record<string, React.ReactNode> = {
+  all: <MdListAlt size={22} />,
+  to_collect: <MdAttachMoney size={22} />,
+  pending: <MdWarning size={22} />,
+  paid: <MdCheckCircle size={22} />,
+  cancelled: <MdCancel size={22} />,
+};
 
 interface ProofModalState {
   order: Order;
@@ -42,15 +52,10 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   onOpenCheckout,
   onOpenCheckoutGroup,
   onCancelOrder,
-  onRetryPrint,
   highlightOrderId = null,
 }) => {
   const isPorCobrarStatus = (status: string) => status === 'entregado' || status === 'pendiente_aprobacion';
   const isPayableStatus = (status: string) => status === 'por_verificar' || isPorCobrarStatus(status);
-
-  const handlePrintByStation = (orderId: string) => {
-    setStationPrintOrderId(orderId);
-  };
 
   const handleCancelOrder = (orderId: string) => {
     if (!window.confirm('¿Seguro que deseas cancelar esta orden? Esta acción no se puede deshacer fácilmente.')) {
@@ -59,26 +64,41 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     onCancelOrder(orderId);
   };
 
-  const getStatusVisual = (status: string) => {
-    switch (status) {
-      case 'por_verificar':
-        return { icon: '⏳', label: 'Por Verificar', className: 'bg-amber-100 text-amber-800 border-amber-300' };
-      case 'entregado':
-      case 'pendiente_aprobacion':
-        return { icon: '🧾', label: 'Por Cobrar', className: 'bg-blue-100 text-blue-800 border-blue-300' };
-      case 'pagado':
-        return { icon: '✅', label: 'Pagado', className: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
-      case 'cancelado':
-        return { icon: '⛔', label: 'Cancelado', className: 'bg-red-100 text-red-800 border-red-300' };
-      default:
-        return { icon: 'ℹ️', label: status, className: 'bg-gray-100 text-gray-700 border-gray-300' };
-    }
-  };
-
   const [selectedProofOrder, setSelectedProofOrder] = useState<ProofModalState | null>(null);
   const [filterTab, setFilterTab] = useState<'all' | 'to_collect' | 'pending' | 'paid' | 'cancelled'>('to_collect');
-  const [stationPrintOrderId, setStationPrintOrderId] = useState<string | null>(null);
-  const [isPrintMonitorOpen, setIsPrintMonitorOpen] = useState(false);
+  const [retryPrintOrder, setRetryPrintOrder] = useState<Order | null>(null);
+
+  const [page, setPage] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const suppressClickRef = useRef(false);
+
+  // El carrusel de 2 columnas x 1 fila solo aplica en tablet/escritorio (>= 640px);
+  // el movil conserva el listado vertical de siempre.
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 640px)').matches : false
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 640px)');
+    const handleChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  // Escritorio (>= 1024px): 3 columnas x 1 fila. Tablet: 2 columnas x 1 fila.
+  const [isWide, setIsWide] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
+  );
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (event: MediaQueryListEvent) => setIsWide(event.matches);
+    setIsWide(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
 
   const orderMatchesTab = (order: Order) => {
     if (filterTab === 'all') return true;
@@ -98,7 +118,6 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
   const filteredOrders = orders.filter(orderMatchesTab);
 
   // Calcular estadísticas
-  const totalAmount = orders.reduce((sum, order) => sum + order.total, 0);
   const toCollectCount = orders.filter(o => isPorCobrarStatus(o.status)).length;
   const pendingCount = orders.filter(o => o.status === 'por_verificar').length;
   const paidCount = orders.filter(o => o.status === 'pagado').length;
@@ -155,155 +174,42 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
     })).filter((group) => groupMatchesTab(group.members));
   }, [orders, filterTab]);
 
+  const ORDER_PAGE_SIZE = isWide ? 3 : 2;
+
+  // En tablet/escritorio el grupo mas reciente va primero (orden descendente).
+  // En movil se mantiene el orden ascendente actual del listado vertical.
+  const displayedGroups = useMemo(
+    () => (isDesktop ? [...groupedFilteredOrders].reverse() : groupedFilteredOrders),
+    [groupedFilteredOrders, isDesktop]
+  );
+
+  // Paginas completas: 3 grupos en escritorio, 2 en tablet. Nunca mas de una fila.
+  const orderPages = useMemo(() => {
+    const pages: Array<typeof groupedFilteredOrders> = [];
+    for (let index = 0; index < displayedGroups.length; index += ORDER_PAGE_SIZE) {
+      pages.push(displayedGroups.slice(index, index + ORDER_PAGE_SIZE));
+    }
+    return pages;
+  }, [displayedGroups, ORDER_PAGE_SIZE]);
+
+  const safePage = Math.min(page, Math.max(0, orderPages.length - 1));
+
   useEffect(() => {
-    if (!isOpen || !highlightOrderId) return;
+    setPage(0);
+  }, [filterTab]);
 
-    setFilterTab('all');
+  useEffect(() => {
+    setPage((current) => Math.min(current, Math.max(0, orderPages.length - 1)));
+  }, [orderPages.length]);
 
-    const timer = window.setTimeout(() => {
-      const target = document.getElementById(`order-card-${highlightOrderId}`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 180);
-
-    return () => window.clearTimeout(timer);
-  }, [isOpen, highlightOrderId]);
-
-  if (!isOpen || !tableNumber) return null;
-
-  return (
-    <>
-      <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
-        <div className="bg-gradient-to-br from-purple-50 to-blue-50 w-full h-full sm:max-w-4xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
-          {/* Header */}
-          <div className="bg-gradient-to-r from-purple-600 to-blue-600 text-white p-4 shadow-lg">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl">🪑</span>
-                <div>
-                  <h2 className="text-2xl font-bold">Mesa {tableNumber}</h2>
-                  <p className="text-sm opacity-90">{orders.length} órden{orders.length !== 1 ? 'es' : ''}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsPrintMonitorOpen(true)}
-                  className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full transition-colors"
-                  title="Monitoreo de impresion"
-                >
-                  <span className="text-xl">🚦</span>
-                </button>
-                <button
-                  onClick={onClose}
-                  className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full transition-colors"
-                >
-                  <span className="text-2xl">✕</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Estadísticas rápidas */}
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{formatMoney(totalAmount)}</p>
-                <p className="text-xs text-white/90">Total</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{toCollectCount}</p>
-                <p className="text-xs text-white/90">Por Cobrar</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center">
-                <p className="text-2xl font-bold text-white">{pendingCount}</p>
-                <p className="text-xs text-white/90">Por Verificar</p>
-              </div>
-              <div className="bg-white/20 rounded-lg p-2 text-center col-span-3 sm:col-span-1">
-                <p className="text-2xl font-bold text-white">{paidCount}</p>
-                <p className="text-xs text-white/90">Pagadas</p>
-              </div>
-              {cancelledCount > 0 && (
-                <div className="bg-red-500/40 rounded-lg p-2 text-center col-span-3 mt-1">
-                  <p className="text-lg font-bold text-white">{cancelledCount} ❌ Cancelada{cancelledCount !== 1 ? 's' : ''}</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Pestañas de filtro */}
-          <div className="bg-white border-b-2 border-gray-200 px-2 py-3 text-gray-900">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setFilterTab('all')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'all'
-                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                📊 Todas ({orders.length})
-              </button>
-              <button
-                onClick={() => setFilterTab('to_collect')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'to_collect'
-                  ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                🧾 Por Cobrar ({toCollectCount})
-              </button>
-              <button
-                onClick={() => setFilterTab('pending')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'pending'
-                  ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                ⚠️ Por Verificar ({pendingCount})
-              </button>
-              <button
-                onClick={() => setFilterTab('paid')}
-                className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'paid'
-                  ? 'bg-gradient-to-r from-green-600 to-emerald-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-              >
-                💰 Pagadas ({paidCount})
-              </button>
-              {cancelledCount > 0 && (
-                <button
-                  onClick={() => setFilterTab('cancelled')}
-                  className={`flex-1 px-4 py-2 rounded-lg font-semibold transition-all ${filterTab === 'cancelled'
-                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-md'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
-                >
-                  ❌ Canceladas ({cancelledCount})
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Lista de órdenes */}
-          <div className="flex-1 overflow-y-auto p-4 text-gray-900">
-            {filteredOrders.length === 0 ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center">
-                  <p className="text-6xl mb-4">📭</p>
-                  <p className="text-gray-500 text-lg">No hay órdenes en esta categoría</p>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {groupedFilteredOrders.map((group, groupIndex) => (
-                  <div
+  const renderGroupCard = (group: (typeof groupedFilteredOrders)[number]) => (
+    <div
                     key={group.root.id}
-                    className={`rounded-xl border p-3 ${group.isLinkedGroup
-                      ? groupIndex % 2 === 0
-                        ? 'bg-slate-50 border-slate-300 shadow-sm'
-                        : 'bg-slate-100 border-slate-400 shadow-sm'
-                      : groupIndex % 2 === 0
-                        ? 'bg-emerald-50/60 border-emerald-200 shadow-sm'
-                        : 'bg-cyan-50/60 border-cyan-200 shadow-sm'
-                      } ${groupIndex % 2 === 0 ? 'border-2 border-dashed' : 'border-solid'}`}
+                    className={`${
+                      group.isLinkedGroup
+                        ? 'rounded-2xl border p-3 shadow-sm hover:shadow-md transition-shadow bg-white border-indigo-200'
+                        : ''
+                      }`}
                   >
                     {group.isLinkedGroup && (
                       <div className="mb-3 px-1">
@@ -383,419 +289,479 @@ export const TableOrdersModal: React.FC<TableOrdersModalProps> = ({
                       </div>
                     )}
 
-                    {!group.isLinkedGroup && (
-                      <div className="mb-3 px-1">
-                        <p className="text-xs font-semibold text-emerald-700">Comanda individual</p>
-                      </div>
-                    )}
-
                     {group.isLinkedGroup ? (
-                      <div className="relative pl-3">
-                        <div className="absolute left-0 top-2 bottom-2 w-1 rounded-full bg-gradient-to-b from-indigo-300 to-violet-300" />
+                      <div className="space-y-3">
                         {group.members.map((member, memberIndex) => {
                           const isChild = !!member.parent_order_id;
-                          const isParentWithChildren = (childCountMap[member.id] || 0) > 0;
-                          const toneClass = isChild
-                            ? 'bg-violet-50 border-violet-300 border-l-4 border-l-violet-500'
-                            : isParentWithChildren
-                              ? 'bg-sky-50 border-sky-300 border-l-4 border-l-sky-500'
-                              : 'bg-emerald-50 border-emerald-300 border-l-4 border-l-emerald-500';
-
                           return (
-                            <div
-                              key={member.id}
-                              className="relative"
-                              style={{ marginLeft: `${memberIndex * 12}px` }}
-                            >
-                              {memberIndex > 0 && (
-                                <span className="absolute -left-3 top-7 h-[2px] w-3 rounded-full bg-indigo-200" />
+                            <div key={member.id} className={`relative ${isChild ? 'ml-6' : ''}`}>
+                              {isChild && (
+                                <div className="absolute -left-4 top-4 bottom-4 w-1 rounded-full bg-gradient-to-b from-violet-300 to-fuchsia-300" />
                               )}
-                              <div className={`rounded-xl border p-2 shadow-sm ${toneClass} ${memberIndex % 2 === 0 ? 'border-2 border-dashed' : 'border-solid'}`}>
-                                <div className="mb-2">
-                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-semibold bg-white/80 text-slate-700 border border-slate-200">
-                                    {memberIndex === 0 ? 'Comanda padre' : `Comanda hija ${memberIndex}`}
+                              <div className={`rounded-2xl p-2.5 shadow-sm ${isChild
+                                ? 'bg-gradient-to-br from-violet-100 to-fuchsia-50 border-2 border-dashed border-violet-300'
+                                : 'bg-gradient-to-br from-indigo-100 to-blue-50 border-2 border-indigo-300'}`}>
+                                <div className="mb-2 flex items-center gap-2 flex-wrap">
+                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black tracking-wide text-white shadow-sm ${isChild ? 'bg-violet-600' : 'bg-indigo-600'}`}>
+                                    {isChild ? `🔗 COMANDA HIJA ${memberIndex}` : '👑 COMANDA PADRE'}
                                   </span>
+                                  {isChild && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-violet-700 bg-white/70 border border-violet-200 px-2 py-0.5 rounded-full">
+                                      ↳ Adicional de #{(member.parent_order_id ?? '').slice(0, 8).toUpperCase()}
+                                    </span>
+                                  )}
                                 </div>
                                 <OrderGridView
                                   orders={[member]}
                                   highlightOrderId={highlightOrderId}
-                                  renderActions={(order) => (
-                                    <div className="space-y-2">
-                                      {(() => {
-                                        const statusVisual = getStatusVisual(order.status);
-                                        const childCount = childCountMap[order.id] || 0;
-                                        const hasGroupContext = !!order.parent_order_id || childCount > 0;
-                                        return (
-                                          <div className="space-y-2">
-                                            <div className="flex flex-wrap items-center gap-2">
-                                              <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
-                                                <span>{statusVisual.icon}</span>
-                                                <span>{statusVisual.label}</span>
-                                              </span>
-                                              {order.parent_order_id && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                                  ↳ Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
-                                                </span>
-                                              )}
-                                              {childCount > 0 && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                                  🔗 {childCount} adicional(es)
-                                                </span>
-                                              )}
-                                              {!hasGroupContext && (
-                                                <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-                                                  Comanda individual
-                                                </span>
-                                              )}
-                                            </div>
-                                          </div>
-                                        );
-                                      })()}
+                                  gridClassName="grid grid-cols-1 gap-3"
+                                  renderActions={(order) => {
+                                const childCount = childCountMap[order.id] || 0;
+                                return (
+                                  <div className="space-y-2">
+                                    {(order.parent_order_id || childCount > 0) && (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {order.parent_order_id && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                                            🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                          </span>
+                                        )}
+                                        {childCount > 0 && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                            ＋ {childCount} adicional(es)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
-                                      {order.status === 'por_verificar' ? (
-                                        <>
+                                    {order.status === 'por_verificar' && (
+                                      <>
+                                        <button
+                                          onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
+                                          className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                        >
+                                          <span className="text-xl">🧾</span>
+                                          <span>Ver Comprobante</span>
+                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
                                           <button
-                                            onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                            className="w-full px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                            onClick={() => onConfirmPayment(order.id)}
+                                            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold transition-colors"
                                           >
-                                            <span className="text-xl">🔍</span>
-                                            <span>Ver Comprobante</span>
-                                          </button>
-                                          <div className="grid grid-cols-2 gap-2">
-                                            <button
-                                              onClick={() => onConfirmPayment(order.id)}
-                                              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-md transition-all"
-                                            >
-                                              ✓ Confirmar
-                                            </button>
-                                            <button
-                                              onClick={() => onRejectPayment(order.id)}
-                                              className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md transition-all"
-                                            >
-                                              ✕ Rechazar
-                                            </button>
-                                          </div>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
+                                            ✓ Confirmar
                                           </button>
                                           <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
+                                            onClick={() => onRejectPayment(order.id)}
+                                            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold transition-colors"
                                           >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
+                                            ✕ Rechazar
                                           </button>
-                                        </>
-                                      ) : order.status === 'pagado' ? (
-                                        <>
-                                          <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                            ✓ Pagado Completamente
-                                          </div>
-                                          <div className="grid grid-cols-1 gap-2">
-                                            <button
-                                              onClick={() => onViewDetail(order.id)}
-                                              className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                            >
-                                              <span className="text-xl">📋</span>
-                                              <span>Ver Detalle</span>
-                                            </button>
+                                        </div>
+                                      </>
+                                    )}
 
-                                            <button
-                                              onClick={() => handlePrintByStation(order.id)}
-                                              className="px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                            >
-                                              🖨️ Imprimir por Estaciones (incluye Caja)
-                                            </button>
-                                          </div>
-                                        </>
-                                      ) : order.status === 'cancelado' ? (
-                                        <div className="space-y-2">
-                                          <div className="bg-gradient-to-r from-red-500 to-rose-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                            ❌ Orden Cancelada
-                                          </div>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                        </div>
-                                      ) : isPorCobrarStatus(order.status) ? (
-                                        <div className="space-y-2">
-                                          <button
-                                            onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
-                                            className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold shadow-md transition-all"
-                                          >
-                                            💰 Cobrar y Marcar Pagado
-                                          </button>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                          >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
-                                          </button>
-                                          <button
-                                            onClick={() => handleCancelOrder(order.id)}
-                                            className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                          >
-                                            ❌ Cancelar Orden
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <div className="space-y-2">
-                                          <select
-                                            onChange={(e) => onStatusChange(order.id, e.target.value)}
-                                            value={order.status}
-                                            className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold text-gray-800 bg-white"
-                                          >
-                                            <option value="pendiente_aprobacion">⏳ Pendiente</option>
-                                            <option value="recibido">📥 Recibido</option>
-                                            <option value="en_preparacion">👨‍🍳 En Preparación</option>
-                                            <option value="listo_para_servir">🍽️ Listo para Servir</option>
-                                            <option value="entregado">✅ Entregado</option>
-                                            <option value="pagado">💰 Pagado</option>
-                                          </select>
-                                          <button
-                                            onClick={() => onViewDetail(order.id)}
-                                            className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                          >
-                                            <span className="text-lg">📋</span>
-                                            <span>Ver Detalle Completo</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handlePrintByStation(order.id)}
-                                            className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                          >
-                                            🖨️ Imprimir por Estaciones (incluye Caja)
-                                          </button>
-                                          <button
-                                            onClick={() => handleCancelOrder(order.id)}
-                                            className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                          >
-                                            ❌ Cancelar Orden
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
+                                    {isPorCobrarStatus(order.status) && (
+                                      <button
+                                        onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
+                                        className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold transition-colors"
+                                      >
+                                        💰 Cobrar y Marcar Pagado
+                                      </button>
+                                    )}
+
+                                    {order.status === 'pagado' && (
+                                      <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        ✓ Pagado Completamente
+                                      </div>
+                                    )}
+
+                                    {order.status === 'cancelado' && (
+                                      <div className="bg-red-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        🚫 Orden Cancelada
+                                      </div>
+                                    )}
+
+                                    {!['por_verificar', 'pagado', 'cancelado'].includes(order.status) && !isPorCobrarStatus(order.status) && (
+                                      <select
+                                        value={order.status}
+                                        onChange={(e) => onStatusChange(order.id, e.target.value)}
+                                        className="w-full px-4 py-2.5 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-semibold text-gray-800 bg-white"
+                                      >
+                                        <option value="pendiente_aprobacion">⏳ Pendiente</option>
+                                        <option value="recibido">📥 Recibido</option>
+                                        <option value="en_preparacion">🍳 En Preparación</option>
+                                        <option value="listo_para_servir">🍽️ Listo para Servir</option>
+                                        <option value="entregado">✓ Entregado</option>
+                                        <option value="pagado">💰 Pagado</option>
+                                      </select>
+                                    )}
+
+                                    {/* Acciones comunes en todos los estados */}
+                                    <button
+                                      onClick={() => onViewDetail(order.id)}
+                                      className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                    >
+                                      <span className="text-lg">📋</span>
+                                      <span>Ver Detalle Completo</span>
+                                    </button>
+                                    <button
+                                      onClick={() => setRetryPrintOrder(order)}
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
+                                    >
+                                      🖨️ Reintentar Impresión
+                                    </button>
+                                    {order.status !== 'cancelado' && (
+                                      <button
+                                        onClick={() => handleCancelOrder(order.id)}
+                                        className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-colors border border-red-200"
+                                      >
+                                        ❌ Cancelar Orden
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              }}
                                 />
+                                </div>
                               </div>
-                            </div>
                           );
                         })}
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2">
                         <OrderGridView
                           orders={group.members}
                           highlightOrderId={highlightOrderId}
-                          renderActions={(order) => (
-                            <div className="space-y-2">
-                              {(() => {
-                                const statusVisual = getStatusVisual(order.status);
+                          gridClassName="grid grid-cols-1 gap-3"
+                          renderActions={(order) => {
                                 const childCount = childCountMap[order.id] || 0;
-                                const hasGroupContext = !!order.parent_order_id || childCount > 0;
                                 return (
                                   <div className="space-y-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-semibold ${statusVisual.className}`}>
-                                        <span>{statusVisual.icon}</span>
-                                        <span>{statusVisual.label}</span>
-                                      </span>
-                                      {order.parent_order_id && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
-                                          ↳ Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
-                                        </span>
-                                      )}
-                                      {childCount > 0 && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-                                          🔗 {childCount} adicional(es)
-                                        </span>
-                                      )}
-                                      {!hasGroupContext && (
-                                        <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-600">
-                                          Comanda individual
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })()}
+                                    {(order.parent_order_id || childCount > 0) && (
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {order.parent_order_id && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">
+                                            🔗 Adicional de {order.parent_order_id.slice(0, 8).toUpperCase()}
+                                          </span>
+                                        )}
+                                        {childCount > 0 && (
+                                          <span className="px-2 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                            ＋ {childCount} adicional(es)
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
-                              {order.status === 'por_verificar' ? (
-                                <>
-                                  <button
-                                    onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
-                                    className="w-full px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-xl">🔍</span>
-                                    <span>Ver Comprobante</span>
-                                  </button>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <button
-                                      onClick={() => onConfirmPayment(order.id)}
-                                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold shadow-md transition-all"
-                                    >
-                                      ✓ Confirmar
-                                    </button>
-                                    <button
-                                      onClick={() => onRejectPayment(order.id)}
-                                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow-md transition-all"
-                                    >
-                                      ✕ Rechazar
-                                    </button>
-                                  </div>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                </>
-                              ) : order.status === 'pagado' ? (
-                                <>
-                                  <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                    ✓ Pagado Completamente
-                                  </div>
-                                  <div className="grid grid-cols-1 gap-2">
+                                    {order.status === 'por_verificar' && (
+                                      <>
+                                        <button
+                                          onClick={() => setSelectedProofOrder({ order, relatedOrders: group.members })}
+                                          className="w-full px-4 py-3 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
+                                        >
+                                          <span className="text-xl">🧾</span>
+                                          <span>Ver Comprobante</span>
+                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <button
+                                            onClick={() => onConfirmPayment(order.id)}
+                                            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold transition-colors"
+                                          >
+                                            ✓ Confirmar
+                                          </button>
+                                          <button
+                                            onClick={() => onRejectPayment(order.id)}
+                                            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold transition-colors"
+                                          >
+                                            ✕ Rechazar
+                                          </button>
+                                        </div>
+                                      </>
+                                    )}
+
+                                    {isPorCobrarStatus(order.status) && (
+                                      <button
+                                        onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
+                                        className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold transition-colors"
+                                      >
+                                        💰 Cobrar y Marcar Pagado
+                                      </button>
+                                    )}
+
+                                    {order.status === 'pagado' && (
+                                      <div className="bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        ✓ Pagado Completamente
+                                      </div>
+                                    )}
+
+                                    {order.status === 'cancelado' && (
+                                      <div className="bg-red-600 text-white px-4 py-2.5 rounded-xl text-center font-semibold">
+                                        🚫 Orden Cancelada
+                                      </div>
+                                    )}
+
+                                    {!['por_verificar', 'pagado', 'cancelado'].includes(order.status) && !isPorCobrarStatus(order.status) && (
+                                      <select
+                                        value={order.status}
+                                        onChange={(e) => onStatusChange(order.id, e.target.value)}
+                                        className="w-full px-4 py-2.5 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 font-semibold text-gray-800 bg-white"
+                                      >
+                                        <option value="pendiente_aprobacion">⏳ Pendiente</option>
+                                        <option value="recibido">📥 Recibido</option>
+                                        <option value="en_preparacion">🍳 En Preparación</option>
+                                        <option value="listo_para_servir">🍽️ Listo para Servir</option>
+                                        <option value="entregado">✓ Entregado</option>
+                                        <option value="pagado">💰 Pagado</option>
+                                      </select>
+                                    )}
+
+                                    {/* Acciones comunes en todos los estados */}
                                     <button
                                       onClick={() => onViewDetail(order.id)}
-                                      className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                                      className="w-full px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition-colors flex items-center justify-center gap-2"
                                     >
-                                      <span className="text-xl">📋</span>
-                                      <span>Ver Detalle</span>
+                                      <span className="text-lg">📋</span>
+                                      <span>Ver Detalle Completo</span>
                                     </button>
-
                                     <button
-                                      onClick={() => handlePrintByStation(order.id)}
-                                      className="px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
+                                      onClick={() => setRetryPrintOrder(order)}
+                                      className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold transition-colors"
                                     >
-                                      🖨️ Imprimir por Estaciones (incluye Caja)
+                                      🖨️ Reintentar Impresión
                                     </button>
+                                    {order.status !== 'cancelado' && (
+                                      <button
+                                        onClick={() => handleCancelOrder(order.id)}
+                                        className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-colors border border-red-200"
+                                      >
+                                        ❌ Cancelar Orden
+                                      </button>
+                                    )}
                                   </div>
-                                </>
-                              ) : order.status === 'cancelado' ? (
-                                <div className="space-y-2">
-                                  <div className="bg-gradient-to-r from-red-500 to-rose-600 text-white px-4 py-3 rounded-xl text-center font-semibold">
-                                    ❌ Orden Cancelada
-                                  </div>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                </div>
-                              ) : isPorCobrarStatus(order.status) ? (
-                                <div className="space-y-2">
-                                  <button
-                                    onClick={() => onOpenCheckout(order.id, order.total, order.table_number)}
-                                    className="w-full px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 font-semibold shadow-md transition-all"
-                                  >
-                                    💰 Cobrar y Marcar Pagado
-                                  </button>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                  <button
-                                    onClick={() => handleCancelOrder(order.id)}
-                                    className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                  >
-                                    ❌ Cancelar Orden
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="space-y-2">
-                                  <select
-                                    onChange={(e) => onStatusChange(order.id, e.target.value)}
-                                    value={order.status}
-                                    className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold text-gray-800 bg-white"
-                                  >
-                                    <option value="pendiente_aprobacion">⏳ Pendiente</option>
-                                    <option value="recibido">📥 Recibido</option>
-                                    <option value="en_preparacion">👨‍🍳 En Preparación</option>
-                                    <option value="listo_para_servir">🍽️ Listo para Servir</option>
-                                    <option value="entregado">✅ Entregado</option>
-                                    <option value="pagado">💰 Pagado</option>
-                                  </select>
-                                  <button
-                                    onClick={() => onViewDetail(order.id)}
-                                    className="w-full px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
-                                  >
-                                    <span className="text-lg">📋</span>
-                                    <span>Ver Detalle Completo</span>
-                                  </button>
-                                  <button
-                                    onClick={() => handlePrintByStation(order.id)}
-                                    className="w-full px-4 py-2 bg-white border border-purple-200 text-purple-700 rounded-xl hover:bg-purple-50 font-semibold"
-                                  >
-                                    🖨️ Imprimir por Estaciones (incluye Caja)
-                                  </button>
-                                  <button
-                                    onClick={() => handleCancelOrder(order.id)}
-                                    className="w-full px-4 py-2 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl font-semibold transition-all border border-red-200"
-                                  >
-                                    ❌ Cancelar Orden
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
+                                );
+                              }}
                         />
-                      </div>
                     )}
 
 
                   </div>
-                ))}
+  );
+
+  // Navegación del carrusel por swipe/arrastre (táctil o ratón).
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (orderPages.length <= 1 || event.button !== 0) return;
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const viewportWidth = event.currentTarget.clientWidth;
+    let horizontalDrag = false;
+    let lastDeltaX = 0;
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      const deltaY = moveEvent.clientY - startY;
+
+      if (!horizontalDrag) {
+        // Se espera a un gesto claramente horizontal para no romper el scroll vertical.
+        if (Math.abs(deltaX) < 8 || Math.abs(deltaY) > Math.abs(deltaX)) return;
+        horizontalDrag = true;
+        setIsDragging(true);
+      }
+
+      lastDeltaX = deltaX;
+      const atStart = safePage === 0 && deltaX > 0;
+      const atEnd = safePage >= orderPages.length - 1 && deltaX < 0;
+      setDragX(atStart || atEnd ? deltaX * 0.3 : deltaX);
+      if (Math.abs(deltaX) > 10) suppressClickRef.current = true;
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+
+      if (horizontalDrag) {
+        const threshold = Math.max(40, viewportWidth * 0.15);
+        if (lastDeltaX <= -threshold && safePage < orderPages.length - 1) {
+          setPage(safePage + 1);
+        } else if (lastDeltaX >= threshold && safePage > 0) {
+          setPage(safePage - 1);
+        }
+      }
+
+      setIsDragging(false);
+      setDragX(0);
+      // Se limpia después de que se despache el click posterior al pointerup.
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  const handleClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  useEffect(() => {
+    if (!isOpen || !highlightOrderId) return;
+
+    setFilterTab('all');
+
+    const highlightedGroupIndex = displayedGroups.findIndex((group) =>
+      group.members.some((member) => member.id === highlightOrderId)
+    );
+    if (highlightedGroupIndex >= 0) {
+      setPage(Math.floor(highlightedGroupIndex / ORDER_PAGE_SIZE));
+    }
+
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(`order-card-${highlightOrderId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, highlightOrderId]);
+
+  if (!isOpen || !tableNumber) return null;
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-end sm:items-center justify-center">
+        <div className="bg-slate-50 w-full h-full sm:max-w-5xl lg:max-w-6xl sm:max-h-[90vh] sm:rounded-2xl overflow-hidden flex flex-col text-gray-900" style={{ colorScheme: 'light' }}>
+          {/* Cabecera compacta: mesa + pestañas + acciones */}
+          <div className="bg-white border-b border-slate-200 px-4 py-3 space-y-2.5 text-gray-900">
+            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl">🪑</div>
+              <div>
+                <h2 className="text-lg font-black text-slate-800 leading-tight">Mesa {tableNumber}</h2>
+                <p className="text-xs text-slate-500">{orders.length} comanda{orders.length !== 1 ? 's' : ''}</p>
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 flex items-center justify-center transition-colors shrink-0"
+              title="Cerrar"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="flex items-stretch justify-center gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
+              {([
+                { key: 'all', count: orders.length, title: 'Todas' },
+                { key: 'to_collect', count: toCollectCount, title: 'Por Cobrar' },
+                { key: 'pending', count: pendingCount, title: 'Por Verificar' },
+                { key: 'paid', count: paidCount, title: 'Pagadas' },
+                ...(cancelledCount > 0 ? [{ key: 'cancelled', count: cancelledCount, title: 'Canceladas' }] : []),
+              ] as { key: typeof filterTab; count: number; title: string }[]).map((tab) => (
+                <button
+                  key={tab.key}
+                  onClick={() => setFilterTab(tab.key)}
+                  title={tab.title}
+                  aria-label={tab.title}
+                  className={`flex flex-col lg:flex-row lg:items-center lg:gap-2 items-center justify-center gap-1 min-w-[62px] px-3 lg:px-4 py-2 rounded-2xl snap-start border transition-colors ${
+                    filterTab === tab.key
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-md'
+                      : 'bg-white border-slate-200 text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                  }`}
+                >
+                  <span className="leading-none">{FILTER_TAB_ICONS[tab.key]}</span>
+                  <span className="hidden lg:inline text-xs font-bold">{tab.title}</span>
+                  <span className="text-xs font-black leading-none">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Lista de órdenes */}
+          <div className={`flex-1 text-gray-900 ${isDesktop ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+            {filteredOrders.length === 0 ? (
+              <div className="flex items-center justify-center h-full">
+                <div className="text-center">
+                  <p className="text-6xl mb-4">📭</p>
+                  <p className="text-gray-500 text-lg">No hay órdenes en esta categoría</p>
+                </div>
+              </div>
+            ) : (
+              <div className={isDesktop ? 'p-3 h-full min-h-0' : 'p-3'}>
+                <div
+                  className={`rounded-2xl border border-slate-200 bg-slate-100/80 p-3 ${isDesktop ? 'h-full flex flex-col min-h-0' : ''}`}
+                  style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '18px 18px' }}
+                >
+                  {isDesktop ? (
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      <div
+                        className={`relative min-h-0 flex-1 overflow-hidden ${orderPages.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'select-none' : ''}`}
+                        style={{ touchAction: 'pan-y' }}
+                        onPointerDown={handlePointerDown}
+                        onClickCapture={handleClickCapture}
+                      >
+                        <div
+                          className={`h-full transition-transform duration-300 ${
+                            !isDragging && orderPages.length > 1
+                              ? safePage < orderPages.length - 1
+                                ? 'swipe-hint-next'
+                                : 'swipe-hint-prev'
+                              : ''
+                          }`}
+                        >
+                          <div
+                            className={`flex h-full ${isDragging ? '' : 'transition-transform duration-300 ease-out'}`}
+                            style={{ transform: `translateX(calc(-${safePage * 100}% + ${dragX}px))` }}
+                          >
+                            {orderPages.map((pageGroups) => (
+                              <div key={pageGroups[0].root.id} className="h-full w-full shrink-0">
+                                <div className="grid h-full grid-cols-2 items-start gap-3 overflow-y-auto lg:grid-cols-3">
+                                  {pageGroups.map((group) => renderGroupCard(group))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {orderPages.length > 1 && (
+                        <div className="mt-3 flex shrink-0 items-center justify-center gap-3">
+                          <div className="flex items-center gap-1.5">
+                            {orderPages.map((pageGroups, index) => (
+                              <button
+                                key={pageGroups[0].root.id}
+                                type="button"
+                                onClick={() => setPage(index)}
+                                aria-label={`Página ${index + 1}`}
+                                aria-current={safePage === index ? 'true' : undefined}
+                                className={`h-2 rounded-full transition-all ${
+                                  safePage === index ? 'w-5 bg-indigo-600' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-xs font-semibold text-slate-500">
+                            {safePage * ORDER_PAGE_SIZE + 1}–{Math.min(safePage * ORDER_PAGE_SIZE + ORDER_PAGE_SIZE, displayedGroups.length)} de {displayedGroups.length}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 items-start gap-3">
+                      {groupedFilteredOrders.map((group) => renderGroupCard(group))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      <PrintMonitorModal
-        isOpen={isPrintMonitorOpen}
-        onClose={() => setIsPrintMonitorOpen(false)}
-        orders={orders}
-        onRetryPrint={onRetryPrint}
-      />
-
-      {/* Modal de Impresión por Estación */}
-      <StationPrintModal
-        isOpen={stationPrintOrderId !== null}
-        orderId={stationPrintOrderId}
-        onClose={() => setStationPrintOrderId(null)}
-      />
+      <FailedPrintModal order={retryPrintOrder} onClose={() => setRetryPrintOrder(null)} />
 
       {/* Modal de Comprobante */}
       {selectedProofOrder && (

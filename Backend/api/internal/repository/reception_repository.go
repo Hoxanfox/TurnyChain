@@ -14,6 +14,7 @@ type ReceptionRepository interface {
 	Create(r *domain.Reception) error
 	Update(r *domain.Reception) error
 	GetByID(id uuid.UUID) (*domain.Reception, error)
+	GetByFolio(folio string) (*domain.Reception, error)
 	List(limit, offset int) ([]domain.Reception, int, error)
 	SetStatus(id uuid.UUID, status string) error
 	Confirm(id uuid.UUID) error
@@ -95,13 +96,20 @@ func (r *receptionRepository) Update(rec *domain.Reception) error {
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(`
+	result, err := tx.Exec(`
 		UPDATE receptions
 		SET supplier_name = $1, temperature_c = $2, photo_url = $3, notes = $4
 		WHERE id = $5 AND status = $6
 	`, rec.SupplierName, rec.TemperatureC, rec.PhotoURL, rec.Notes, rec.ID, domain.ReceptionStatusDraft)
 	if err != nil {
 		return err
+	}
+	updatedRows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updatedRows == 0 {
+		return fmt.Errorf("la recepción no existe o ya no está en borrador")
 	}
 
 	if _, err = tx.Exec(`DELETE FROM reception_items WHERE reception_id = $1`, rec.ID); err != nil {
@@ -150,15 +158,23 @@ const receptionSelect = `
 `
 
 func (r *receptionRepository) GetByID(id uuid.UUID) (*domain.Reception, error) {
+	return r.getBy("r.id", id)
+}
+
+func (r *receptionRepository) GetByFolio(folio string) (*domain.Reception, error) {
+	return r.getBy("r.folio", folio)
+}
+
+func (r *receptionRepository) getBy(column string, value interface{}) (*domain.Reception, error) {
 	rec := &domain.Reception{}
-	if err := scanReception(r.db.QueryRow(receptionSelect+" WHERE r.id = $1", id), rec); err != nil {
+	if err := scanReception(r.db.QueryRow(receptionSelect+" WHERE "+column+" = $1", value), rec); err != nil {
 		return nil, err
 	}
 
 	itemRows, err := r.db.Query(`
 		SELECT id, reception_id, item_name, item_type, bag_count, total_weight_kg, COALESCE(notes, '')
 		FROM reception_items WHERE reception_id = $1 ORDER BY item_name
-	`, id)
+	`, rec.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -17,9 +17,10 @@ interface OrderGridViewProps {
   orders: Order[];
   renderActions: (order: Order) => React.ReactNode;
   highlightOrderId?: string | null;
+  gridClassName?: string;
 }
 
-const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, highlightOrderId = null }) => {
+const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, highlightOrderId = null, gridClassName = 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4' }) => {
   const highlightRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,7 +61,7 @@ const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, hi
   }, [highlightOrderId, orders]);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4" style={{ colorScheme: 'light' }}>
+    <div className={gridClassName} style={{ colorScheme: 'light' }}>
       {Array.isArray(orders) &&
         orders.map((order) => (
           <div
@@ -87,8 +88,16 @@ const OrderGridView: React.FC<OrderGridViewProps> = ({ orders, renderActions, hi
               </div>
             )}
 
-            <div className="flex justify-between items-center mb-2">
-              <p className="font-bold text-lg text-gray-900">Mesa: {order.table_number}</p>
+            <div className="flex justify-between items-center gap-2 mb-2">
+              <div className="min-w-0">
+                {order.order_type === 'llevar' ? (
+                  <p className="break-words font-bold text-lg leading-snug text-gray-900">
+                    {order.customer_name || 'Para llevar'}
+                  </p>
+                ) : (
+                  <p className="font-bold text-lg text-gray-900">Mesa: {order.table_number}</p>
+                )}
+              </div>
               {(() => {
                 const cfg = STATUS_CONFIG[order.status] ?? {
                   label: order.status,

@@ -109,7 +109,7 @@ func cleanEmailText(rawText string) string {
 	clean = strings.ReplaceAll(clean, "\x26quot;", "\"")
 	clean = strings.ReplaceAll(clean, "\x26amp;", "&")
 	// Espacio duro y comillas tipograficas -> equivalentes simples.
-	clean = strings.ReplaceAll(clean, "\u00a0", " ")
+	clean = normalizeSpaceLike(clean)
 	clean = strings.ReplaceAll(clean, "\u2019", "'")
 	clean = strings.ReplaceAll(clean, "\u2018", "'")
 	clean = strings.ReplaceAll(clean, "\u201c", "\"")
@@ -118,33 +118,55 @@ func cleanEmailText(rawText string) string {
 	return strings.TrimSpace(clean)
 }
 
-// parseAmountEsCO interpreta montos con la convención estándar es-CO:
-//   - La coma es siempre el separador decimal ("1.234,56" → 1234.56).
-//   - El punto es separador de miles solo cuando forma grupos de 3 dígitos
-//     ("10.000" → 10000, "1.234.567" → 1234567).
-//   - Si el último grupo tras el punto no tiene 3 dígitos, ese punto es
-//     decimal ("10.00" → 10.00, que son 10 pesos con precisión de centavos).
+// parseAmountEsCO interpreta montos con separadores es-CO o estilo US:
+//   - "30.000" / "30,000" / "1.234.567" / "1,234,567": si tras el separador
+//     vienen grupos de 3 dígitos, son miles (30000, 1234567).
+//   - "30.00" / "30,00" / "30,5": el último grupo no tiene 3 dígitos, así que
+//     ese separador es decimal (30.00, 30.5).
+//   - Si hay puntos y comas, el separador más a la derecha es el decimal
+//     ("1.234,56" y "1,234.56" dan 1234.56).
+//   - Un separador colgante al final ("30.000.") se ignora.
 func parseAmountEsCO(raw string) (float64, error) {
 	s := strings.TrimSpace(raw)
 	s = strings.ReplaceAll(s, "$", "")
 	s = strings.ReplaceAll(s, " ", "")
+	s = strings.TrimRight(s, ".,")
 	if s == "" {
 		return 0, fmt.Errorf("monto vacío")
 	}
 
-	if strings.Contains(s, ",") {
-		// Con coma decimal: todos los puntos son miles.
-		s = strings.ReplaceAll(s, ".", "")
-		s = strings.Replace(s, ",", ".", 1)
-		s = strings.ReplaceAll(s, ",", "")
-	} else if idx := strings.LastIndex(s, "."); idx >= 0 {
-		tail := s[idx+1:]
-		if len(tail) == 3 && allDigits(tail) {
-			// Grupos de 3 dígitos: separador de miles.
+	lastDot := strings.LastIndex(s, ".")
+	lastComma := strings.LastIndex(s, ",")
+
+	switch {
+	case lastDot >= 0 && lastComma >= 0:
+		// Mezcla de separadores: el más a la derecha es el decimal.
+		if lastComma > lastDot {
+			// es-CO: "1.234,56" -> 1234.56
+			s = strings.ReplaceAll(s, ".", "")
+			s = strings.Replace(s, ",", ".", 1)
+			s = strings.ReplaceAll(s, ",", "")
+		} else {
+			// Estilo US: "1,234.56" -> 1234.56
+			s = strings.ReplaceAll(s, ",", "")
+			idx := strings.LastIndex(s, ".")
+			s = strings.ReplaceAll(s[:idx], ".", "") + "." + s[idx+1:]
+		}
+	case lastComma >= 0:
+		// Solo comas: "30,000" es 30 mil; "30,00" y "30,5" son decimales.
+		if isThousandSeparated(s, ',') {
+			s = strings.ReplaceAll(s, ",", "")
+		} else {
+			idx := strings.LastIndex(s, ",")
+			s = strings.ReplaceAll(s[:idx], ",", "") + "." + s[idx+1:]
+		}
+	case lastDot >= 0:
+		// Solo puntos: "30.000" es 30 mil; "30.00" es decimal.
+		if isThousandSeparated(s, '.') {
 			s = strings.ReplaceAll(s, ".", "")
 		} else {
-			// El último punto es decimal; los anteriores, miles.
-			s = strings.ReplaceAll(s[:idx], ".", "") + "." + tail
+			idx := strings.LastIndex(s, ".")
+			s = strings.ReplaceAll(s[:idx], ".", "") + "." + s[idx+1:]
 		}
 	}
 
@@ -153,6 +175,39 @@ func parseAmountEsCO(raw string) (float64, error) {
 		return 0, fmt.Errorf("no se pudo convertir el monto %q: %w", raw, err)
 	}
 	return value, nil
+}
+
+// isThousandSeparated indica si el separador actúa como miles: todos los grupos
+// posteriores tienen exactamente 3 dígitos ("30.000", "1,234,567").
+func isThousandSeparated(s string, sep byte) bool {
+	parts := strings.Split(s, string(sep))
+	if len(parts) < 2 || parts[0] == "" || !allDigits(parts[0]) {
+		return false
+	}
+	for _, p := range parts[1:] {
+		if len(p) != 3 || !allDigits(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// Espacios duros habituales en correos bancarios (NBSP, NBSP fino, espacio fino).
+var spaceLikeReplacer = strings.NewReplacer("\u00a0", " ", "\u202f", " ", "\u2009", " ")
+
+// digitGroupRe une grupos de dígitos separados por un solo espacio ("30 000").
+var digitGroupRe = regexp.MustCompile(`(\d) (\d{3})`)
+
+// normalizeSpaceLike unifica los espacios duros (NBSP, NBSP fino, espacio fino)
+// en espacio normal y une grupos de dígitos separados por un solo espacio
+// ("30 000" -> "30000"), para que las regex de monto no se rompan con los
+// separadores que usan los correos bancarios.
+func normalizeSpaceLike(s string) string {
+	s = spaceLikeReplacer.Replace(s)
+	for digitGroupRe.MatchString(s) {
+		s = digitGroupRe.ReplaceAllString(s, "$1$2")
+	}
+	return s
 }
 
 func allDigits(s string) bool {

@@ -120,6 +120,7 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	receptions := protected.Group("/receptions")
 	receptions.Post("/", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Create)
 	receptions.Get("/", receptionHandler.List)
+	receptions.Get("/folio/:folio", receptionHandler.GetByFolio)
 	receptions.Get("/:id", receptionHandler.Get)
 	receptions.Put("/:id", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Update)
 	receptions.Post("/:id/confirm", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.Confirm)

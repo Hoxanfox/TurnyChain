@@ -43,20 +43,21 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
       </div>
 
       {/* SECCIÓN PRINCIPAL: ANALÍTICAS DIARIAS */}
-      <div className="mb-6">
+      <div className="grid grid-cols-1 xl:grid-cols-2 xl:gap-8">
+        <div className="mb-6 xl:mb-0">
         <div className="flex items-center gap-2 mb-4">
           <span className="text-2xl">💰</span>
           <h3 className="text-lg font-bold text-gray-700">Ingresos del Día</h3>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Ingresos Totales del Día */}
           <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 p-6 rounded-xl border-2 border-emerald-300 shadow-lg hover:shadow-xl transition-all">
             <div className="flex items-center justify-between mb-2">
               <p className="text-sm text-emerald-700 font-bold uppercase tracking-wide">Total del Día</p>
               <span className="text-4xl">💵</span>
             </div>
-            <p className="text-4xl font-extrabold text-emerald-900">${stats.dailyRevenue.toLocaleString('es-CO')}</p>
+            <p className="text-3xl font-extrabold text-emerald-900">${stats.dailyRevenue.toLocaleString('es-CO')}</p>
             <p className="text-xs text-emerald-600 mt-2 font-semibold">{stats.dailyOrdersCount} órdenes completadas</p>
           </div>
 
@@ -66,7 +67,7 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
               <p className="text-sm text-green-700 font-bold uppercase tracking-wide">Efectivo</p>
               <span className="text-4xl">💵</span>
             </div>
-            <p className="text-4xl font-extrabold text-green-900">${stats.dailyCash.toLocaleString('es-CO')}</p>
+            <p className="text-3xl font-extrabold text-green-900">${stats.dailyCash.toLocaleString('es-CO')}</p>
             <p className="text-xs text-green-600 mt-2 font-semibold">
               {stats.dailyRevenue > 0
                 ? `${((stats.dailyCash / stats.dailyRevenue) * 100).toFixed(1)}% del total`
@@ -80,7 +81,7 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
               <p className="text-sm text-blue-700 font-bold uppercase tracking-wide">Transferencias</p>
               <span className="text-4xl">📱</span>
             </div>
-            <p className="text-4xl font-extrabold text-blue-900">${stats.dailyTransfer.toLocaleString('es-CO')}</p>
+            <p className="text-3xl font-extrabold text-blue-900">${stats.dailyTransfer.toLocaleString('es-CO')}</p>
             <p className="text-xs text-blue-600 mt-2 font-semibold">
               {stats.dailyRevenue > 0
                 ? `${((stats.dailyTransfer / stats.dailyRevenue) * 100).toFixed(1)}% del total`
@@ -94,20 +95,20 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
               <p className="text-sm text-purple-700 font-bold uppercase tracking-wide">Ticket Promedio</p>
               <span className="text-4xl">📈</span>
             </div>
-            <p className="text-4xl font-extrabold text-purple-900">${stats.dailyAverageTicket.toLocaleString('es-CO')}</p>
+            <p className="text-3xl font-extrabold text-purple-900">${stats.dailyAverageTicket.toLocaleString('es-CO')}</p>
             <p className="text-xs text-purple-600 mt-2 font-semibold">Por orden completada</p>
           </div>
         </div>
       </div>
 
       {/* SECCIÓN SECUNDARIA: ESTADO ACTUAL */}
-      <div className="border-t-2 border-gray-100 pt-6">
+        <div className="border-t-2 border-gray-100 pt-6 xl:border-t-0 xl:border-l-2 xl:pt-0 xl:pl-8">
         <div className="flex items-center gap-2 mb-4">
           <span className="text-2xl">📋</span>
           <h3 className="text-lg font-bold text-gray-700">Estado Actual de Órdenes (Hoy)</h3>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="bg-gradient-to-br from-slate-50 to-slate-100 p-4 rounded-xl border-2 border-slate-200 shadow-sm">
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs text-slate-600 font-semibold">Total Órdenes</p>
@@ -146,7 +147,7 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
         </div>
 
         {/* Métodos de pago (contadores de órdenes) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-gradient-to-br from-orange-50 to-orange-100 p-4 rounded-xl border-2 border-orange-200 shadow-sm">
             <div className="flex items-center gap-3">
               <span className="text-3xl">💵</span>
@@ -179,6 +180,7 @@ export const StatisticsCard: React.FC<StatisticsCardProps> = ({ stats }) => {
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

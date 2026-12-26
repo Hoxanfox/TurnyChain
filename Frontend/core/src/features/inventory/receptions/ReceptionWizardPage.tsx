@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import axios from 'axios';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../../app/store';
 import {
   receptionsAPI,
   RECEPTION_ITEM_TYPES,
+  type PhotoAnalysis,
   type Reception,
   type ReceptionItem,
 } from '../api/receptionsAPI';
@@ -12,7 +14,7 @@ import { generateReceptionPDF } from './receptionPDF';
 import { loadFormTemplate, MAX_WEIGHING_SLOTS, type FormTemplate } from './formTemplate';
 import FormDesignerModal from './FormDesignerModal';
 
-type DraftWeighing = { weight_kg: number; label: string };
+type DraftWeighing = { weight_kg: number; label: string; confidence?: number };
 type DraftItem = {
   item_name: string;
   item_type: string;
@@ -31,6 +33,8 @@ const emptyItem = (): DraftItem => ({
   weighings: [],
 });
 
+const MAX_PHOTO_SIZE_BYTES = 15 * 1024 * 1024;
+
 const fmtFecha = (iso: string) => new Date(iso).toLocaleString('es-CO');
 
 const STATUS_LABEL: Record<string, string> = {
@@ -45,10 +49,73 @@ const STATUS_STYLE: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-600',
 };
 
+const toDraftItems = (reception: Reception): DraftItem[] => (
+  reception.items.length > 0
+    ? reception.items.map((item) => ({
+      item_name: item.item_name,
+      item_type: item.item_type,
+      bag_count: item.bag_count,
+      total_weight_kg: item.total_weight_kg,
+      notes: item.notes ?? '',
+      weighings: item.weighings.map((weighing) => ({
+        weight_kg: weighing.weight_kg,
+        label: weighing.label ?? '',
+      })),
+    }))
+    : [emptyItem()]
+);
+
+const buildPhotoItems = (analysis: PhotoAnalysis, existingItems: DraftItem[]): DraftItem[] => {
+  if (analysis.weighings.length === 0) return existingItems.length > 0 ? existingItems : [emptyItem()];
+
+  const groupedWeighings = new Map<string, { itemName: string; weighings: DraftWeighing[] }>();
+  analysis.weighings.forEach((weighing) => {
+    const itemName = weighing.item_name?.trim() || '';
+    const key = itemName.toLocaleLowerCase() || '__unassigned__';
+    const group = groupedWeighings.get(key) ?? { itemName, weighings: [] };
+    group.weighings.push({
+      weight_kg: weighing.weight_kg,
+      label: weighing.label ?? '',
+      confidence: weighing.confidence,
+    });
+    groupedWeighings.set(key, group);
+  });
+
+  const fallbackItem = existingItems.find((item) => item.item_name.trim()) ?? existingItems[0];
+  const groups = Array.from(groupedWeighings.values()).flatMap((group) =>
+    Array.from(
+      { length: Math.ceil(group.weighings.length / MAX_WEIGHING_SLOTS) },
+      (_, index) => {
+        const itemName = group.itemName || fallbackItem?.item_name.trim() || 'Lectura de foto';
+        const existingItem = existingItems.find(
+          (item) => item.item_name.trim().toLocaleLowerCase() === itemName.toLocaleLowerCase(),
+        );
+        const weighings = group.weighings.slice(
+          index * MAX_WEIGHING_SLOTS,
+          (index + 1) * MAX_WEIGHING_SLOTS,
+        );
+        const photoNote = analysis.raw_text
+          ? `Leído de la foto (${analysis.engine || 'IA'}): ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}`
+          : '';
+        return {
+          item_name: group.weighings.length > MAX_WEIGHING_SLOTS
+            ? `${itemName} (${index + 1})`
+            : itemName,
+          item_type: existingItem?.item_type ?? fallbackItem?.item_type ?? 'carne_cruda',
+          bag_count: weighings.length,
+          total_weight_kg: weighings.reduce((total, weighing) => total + weighing.weight_kg, 0),
+          notes: [existingItem?.notes, photoNote].filter(Boolean).join(' · '),
+          weighings,
+        };
+      },
+    ),
+  );
+  return groups;
+};
+
 /**
- * Recepción de mercancía con flujo por modales: crear recepción (con lectura
- * de foto por IA local), diseñar el formato con drag & drop e imprimir N hojas
- * con folio y QR. Todo el flujo se maneja en modales para una UI fluida.
+ * Recepción de mercancía con tablero por estado, carga OCR desde la vista
+ * principal, editor, diseñador del formato e impresión con folio y QR.
  */
 const ReceptionWizardPage: React.FC = () => {
   const token = useSelector((state: RootState) => state.auth.token);
@@ -67,14 +134,26 @@ const ReceptionWizardPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [detail, setDetail] = useState<Reception | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
+  const [printReception, setPrintReception] = useState<Reception | null>(null);
   const [copies, setCopies] = useState(1);
   const [printing, setPrinting] = useState(false);
+  const [photoMessage, setPhotoMessage] = useState<string | null>(null);
+  const [ocrRawText, setOcrRawText] = useState<string | null>(null);
 
   const loadReceptions = async () => {
     if (!token) return;
     try {
-      const result = await receptionsAPI.list(token);
-      setReceptions(result.data);
+      const firstPage = await receptionsAPI.list(token, 1, 100);
+      const remainingPages = await Promise.all(
+        Array.from(
+          { length: Math.max(0, Math.ceil(firstPage.total / 100) - 1) },
+          (_, index) => receptionsAPI.list(token, index + 2, 100),
+        ),
+      );
+      setReceptions([
+        ...firstPage.data,
+        ...remainingPages.flatMap((page) => page.data),
+      ]);
     } catch {
       setErrorMsg('No se pudieron cargar las recepciones.');
     }
@@ -92,6 +171,8 @@ const ReceptionWizardPage: React.FC = () => {
     setNotes('');
     setItems([emptyItem()]);
     setErrorMsg(null);
+    setPhotoMessage(null);
+    setOcrRawText(null);
   };
 
   const updateItem = (index: number, patch: Partial<DraftItem>) => {
@@ -186,24 +267,50 @@ const ReceptionWizardPage: React.FC = () => {
     }
   };
 
-  // Imprimir: crea N borradores (uno por hoja, cada uno con su folio + QR) y
-  // genera el PDF con la plantilla del diseñador.
+  const handleEditReception = async (id: string) => {
+    if (!token) return;
+    setErrorMsg(null);
+    try {
+      const rec = await receptionsAPI.get(id, token);
+      if (rec.status !== 'draft') {
+        setDetail(null);
+        setErrorMsg('Solo se pueden editar recepciones en estado borrador.');
+        return;
+      }
+      setEditingId(rec.id);
+      setSupplier(rec.supplier_name ?? '');
+      setTemperature(rec.temperature_c == null ? '' : String(rec.temperature_c));
+      setNotes(rec.notes ?? '');
+      setItems(toDraftItems(rec));
+      setPhotoMessage(null);
+      setOcrRawText(null);
+      setDetail(null);
+      setFormOpen(true);
+    } catch (e: unknown) {
+      const message = axios.isAxiosError<{ error?: string }>(e) ? e.response?.data?.error : null;
+      setErrorMsg(message || 'No se pudo abrir la recepción para editar.');
+    }
+  };
+
+  // Imprimir varias copias del mismo borrador conserva su folio y QR.
   const handlePrint = async () => {
     if (!token) return;
     setPrinting(true);
     setErrorMsg(null);
     try {
       const template: FormTemplate = await loadFormTemplate();
-      const payload = buildPayload();
-      const created: Reception[] = [];
+      const receptionToPrint = printReception ?? await handleSave();
+      if (!receptionToPrint) return;
+      if (!printReception) setEditingId(receptionToPrint.id);
       const sheetCount = Math.max(1, Math.min(Number(copies) || 1, 30));
-      for (let i = 0; i < sheetCount; i++) {
-        created.push(await receptionsAPI.create(payload, token));
-      }
-      await generateReceptionPDF(template, created);
+      await generateReceptionPDF(
+        template,
+        Array.from({ length: sheetCount }, () => receptionToPrint),
+      );
       await loadReceptions();
       setPrintOpen(false);
-      setFormOpen(false);
+      setPrintReception(null);
+      if (!printReception) setFormOpen(false);
     } catch (e: any) {
       setErrorMsg(e?.response?.data?.error || 'No se pudo generar el PDF.');
     } finally {
@@ -211,27 +318,73 @@ const ReceptionWizardPage: React.FC = () => {
     }
   };
 
-  // Lectura de foto con el modelo de visión LOCAL: precarga los pesos que
-  // encuentra en la foto (báscula, ticket o planilla) como un producto nuevo.
+  // El folio detectado permite reabrir el borrador impreso sin crear otro registro.
   const handleAnalyzePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !token) return;
+    if (file.size > MAX_PHOTO_SIZE_BYTES) {
+      setErrorMsg('La imagen supera el límite de 15 MB. Elige una imagen más liviana.');
+      e.target.value = '';
+      return;
+    }
+
     setAnalyzing(true);
     setErrorMsg(null);
+    setPhotoMessage(null);
+    setOcrRawText(null);
     try {
       const analysis = await receptionsAPI.analyzePhoto(file, token);
-      if (analysis.weighings.length === 0) {
-        setErrorMsg('La foto se leyó pero no se encontraron pesos claros. Regístralos a mano.');
-      } else {
-        setItems((prev) => [...prev, {
-          item_name: 'Lectura de foto',
-          item_type: 'otro',
-          bag_count: analysis.weighings.length,
-          total_weight_kg: analysis.total_kg,
-          notes: analysis.raw_text ? `Leído de la foto (${analysis.engine || 'IA'}): ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}` : '',
-          weighings: analysis.weighings.map((w) => ({ weight_kg: w.weight_kg, label: w.label ?? '' })),
-        }]);
+      const [receptionByID, receptionByFolio] = await Promise.all([
+        analysis.reception_id
+          ? receptionsAPI.getByIdOrNull(analysis.reception_id, token)
+          : Promise.resolve(null),
+        analysis.reception_folio
+          ? receptionsAPI.getByFolio(analysis.reception_folio, token)
+          : Promise.resolve(null),
+      ]);
+      setOcrRawText(analysis.raw_text || null);
+      if (
+        receptionByID &&
+        receptionByFolio &&
+        receptionByID.id !== receptionByFolio.id
+      ) {
+        setPhotoMessage(
+          `El QR y el folio de la foto apuntan a recepciones diferentes. No se modificó ningún registro; verifica el formato.`,
+        );
+        return;
       }
+
+      const existing = receptionByID ?? receptionByFolio;
+      if ((analysis.reception_id || analysis.reception_folio) && !existing) {
+        setPhotoMessage(
+          `No se encontró una recepción para el ID o folio detectado. No se creó ni modificó ningún registro; verifica la foto o abre una recepción nueva.`,
+        );
+        return;
+      }
+      if (existing && existing.status !== 'draft') {
+        setPhotoMessage(
+          `El folio ${existing.folio} ya está ${STATUS_LABEL[existing.status]?.toLowerCase() ?? existing.status}. No se modificó; solo se pueden actualizar borradores.`,
+        );
+        return;
+      }
+
+      const existingItems = existing ? toDraftItems(existing) : [];
+      const importedItems = buildPhotoItems(analysis, existingItems);
+      setEditingId(existing?.id ?? null);
+      setSupplier(existing?.supplier_name ?? '');
+      setTemperature(existing?.temperature_c == null ? '' : String(existing.temperature_c));
+      setNotes(existing?.notes ?? '');
+      setItems(importedItems);
+
+      const folioMessage = existing
+        ? `Se encontró el borrador ${existing.folio}; puedes revisar y guardar los cambios.`
+        : 'No se detectó un folio; se preparó un nuevo borrador.';
+      const weighingMessage = analysis.weighings.length > 0
+        ? `${analysis.weighings.length} pesajes detectados. Revisa las lecturas antes de guardar; el OCR puede omitir o confundir números.`
+        : 'No se detectaron pesos automáticamente. Puedes revisar el texto reconocido y agregarlos manualmente.';
+      setPhotoMessage(`${folioMessage} ${weighingMessage}`);
+      setErrorMsg(null);
+      setFormOpen(true);
     } catch (err: any) {
       setErrorMsg(err?.response?.data?.error || 'No se pudo analizar la foto (¿servicio OCR activo?).');
     } finally {
@@ -239,6 +392,64 @@ const ReceptionWizardPage: React.FC = () => {
       e.target.value = '';
     }
   };
+
+  const handlePrintSavedReception = (reception: Reception) => {
+    setDetail(null);
+    setPrintReception(reception);
+    setCopies(1);
+    setPrintOpen(true);
+  };
+
+  const renderReceptionCard = (rec: Reception) => (
+    <article key={rec.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-base font-bold text-slate-900">{rec.folio}</p>
+          <p className="text-xs text-slate-500">
+            {fmtFecha(rec.created_at)} · {rec.supplier_name || 'sin proveedor'} · {rec.received_by_name}
+          </p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLE[rec.status] ?? ''}`}>
+          {STATUS_LABEL[rec.status] ?? rec.status}
+        </span>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          onClick={async () => {
+            if (!token) return;
+            try {
+              setDetail(await receptionsAPI.get(rec.id, token));
+            } catch {
+              setErrorMsg('No se pudo cargar el detalle de la recepción.');
+            }
+          }}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+        >
+          Ver detalle
+        </button>
+        {rec.status === 'draft' && (
+          <>
+            <button
+              onClick={() => handleConfirm(rec.id)}
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Confirmar
+            </button>
+            <button
+              onClick={() => handleCancel(rec.id)}
+              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+            >
+              Anular
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+
+  const draftReceptions = receptions.filter((rec) => rec.status === 'draft');
+  const confirmedReceptions = receptions.filter((rec) => rec.status === 'confirmed');
+  const cancelledReceptions = receptions.filter((rec) => rec.status === 'cancelled');
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -253,7 +464,7 @@ const ReceptionWizardPage: React.FC = () => {
           </button>
           <h1 className="text-2xl font-bold sm:text-3xl">📥 Recepción de mercancía</h1>
           <p className="mt-1 max-w-2xl text-sm text-indigo-100">
-            Registra los pesajes, diseña el formato e imprime las hojas con folio y QR. Las bolsas quedan listas en bodega.
+            Registra los pesajes, diseña el formato e imprime hojas con folio y QR. Las bolsas quedan listas en bodega.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button
@@ -262,6 +473,16 @@ const ReceptionWizardPage: React.FC = () => {
             >
               + Nueva recepción
             </button>
+            <label className={`inline-flex cursor-pointer items-center rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-within:ring-2 focus-within:ring-white/80 ${analyzing ? 'pointer-events-none opacity-60' : ''}`}>
+              📷 {analyzing ? 'Leyendo foto…' : 'Cargar formato desde foto'}
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={handleAnalyzePhoto}
+                disabled={analyzing}
+              />
+            </label>
             <button
               onClick={() => setDesignerOpen(true)}
               className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
@@ -269,7 +490,7 @@ const ReceptionWizardPage: React.FC = () => {
               🎨 Diseñar formato
             </button>
             <button
-              onClick={() => { resetForm(); setPrintOpen(true); }}
+              onClick={() => { resetForm(); setPrintReception(null); setPrintOpen(true); }}
               className="rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
             >
               🖨️ Imprimir formatos
@@ -282,59 +503,78 @@ const ReceptionWizardPage: React.FC = () => {
         {errorMsg && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorMsg}</div>
         )}
+        {photoMessage && !formOpen && (
+          <div
+            className={`mb-4 rounded-xl border px-4 py-3 text-sm ${
+              photoMessage.includes('No se modificó') ||
+              photoMessage.includes('No se creó ni modificó') ||
+              photoMessage.includes('No se encontró el folio')
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            <p>{photoMessage}</p>
+            {ocrRawText && (
+              <details className="mt-2 text-xs">
+                <summary className="cursor-pointer font-semibold">Ver texto reconocido</summary>
+                <p className="mt-1 whitespace-pre-wrap">{ocrRawText}</p>
+              </details>
+            )}
+          </div>
+        )}
 
-        {/* Listado */}
-        <h2 className="mb-3 text-lg font-bold text-slate-900">Recepciones registradas</h2>
+        <h2 className="mb-3 text-lg font-bold text-slate-900">Recepciones por estado</h2>
         {receptions.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
             <p className="text-4xl">📦</p>
             <p className="mt-2 text-sm text-slate-500">Aún no hay recepciones. Crea la primera con “+ Nueva recepción”.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {receptions.map((rec) => (
-              <div key={rec.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-base font-bold text-slate-900">{rec.folio}</p>
-                    <p className="text-xs text-slate-500">
-                      {fmtFecha(rec.created_at)} · {rec.supplier_name || 'sin proveedor'} · {rec.received_by_name}
-                    </p>
+          <>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {[
+                {
+                  title: 'Borradores',
+                  records: draftReceptions,
+                  headerStyle: 'border-amber-200 bg-amber-50 text-amber-900',
+                  countStyle: 'bg-amber-100 text-amber-800',
+                },
+                {
+                  title: 'Confirmadas',
+                  records: confirmedReceptions,
+                  headerStyle: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+                  countStyle: 'bg-emerald-100 text-emerald-800',
+                },
+              ].map((column) => (
+                <section key={column.title} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100/70">
+                  <header className={`flex items-center justify-between border-b px-4 py-3 ${column.headerStyle}`}>
+                    <h3 className="font-bold">{column.title}</h3>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${column.countStyle}`}>
+                      {column.records.length}
+                    </span>
+                  </header>
+                  <div className="space-y-3 p-3">
+                    {column.records.length > 0
+                      ? column.records.map(renderReceptionCard)
+                      : <p className="rounded-xl border border-dashed border-slate-300 bg-white/70 p-5 text-center text-sm text-slate-500">No hay recepciones en este estado.</p>}
                   </div>
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATUS_STYLE[rec.status] ?? ''}`}>
-                    {STATUS_LABEL[rec.status] ?? rec.status}
-                  </span>
+                </section>
+              ))}
+            </div>
+            {cancelledReceptions.length > 0 && (
+              <details className="mt-4 rounded-2xl border border-slate-200 bg-slate-100/60">
+                <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-slate-500 marker:hidden">
+                  Anuladas <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs">{cancelledReceptions.length}</span>
+                  <span className="float-right text-xs">Mostrar / ocultar</span>
+                </summary>
+                <div className="space-y-3 border-t border-slate-200 p-3">
+                  {cancelledReceptions.map(renderReceptionCard)}
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    onClick={async () => {
-                      if (!token) return;
-                      setDetail(await receptionsAPI.get(rec.id, token));
-                    }}
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                  >
-                    Ver detalle
-                  </button>
-                  {rec.status === 'draft' && (
-                    <>
-                      <button
-                        onClick={() => handleConfirm(rec.id)}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                      >
-                        Confirmar
-                      </button>
-                      <button
-                        onClick={() => handleCancel(rec.id)}
-                        className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
-                      >
-                        Anular
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+              </details>
+            )}
+          </>
         )}
       </div>
 
@@ -347,7 +587,7 @@ const ReceptionWizardPage: React.FC = () => {
                 <h2 className="text-lg font-bold text-slate-900">
                   {editingId ? 'Editando recepción' : 'Nueva recepción'}
                 </h2>
-                <p className="text-xs text-slate-500">Productos, pesajes y lectura de foto.</p>
+                <p className="text-xs text-slate-500">Productos, pesajes y observaciones de la recepción.</p>
               </div>
               <button
                 onClick={() => setFormOpen(false)}
@@ -391,16 +631,17 @@ const ReceptionWizardPage: React.FC = () => {
                 </label>
               </div>
 
-              {/* Lectura de foto */}
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
-                <label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 ${analyzing ? 'opacity-60' : ''}`}>
-                  📷 {analyzing ? 'Leyendo foto…' : 'Leer foto (IA local)'}
-                  <input type="file" accept="image/*" className="hidden" onChange={handleAnalyzePhoto} disabled={analyzing} />
-                </label>
-                <p className="text-xs text-indigo-700">
-                  Precarga los pesos desde una foto de báscula, ticket o planilla marcada.
-                </p>
-              </div>
+              {(photoMessage || ocrRawText) && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status" aria-live="polite">
+                  {photoMessage && <p>{photoMessage}</p>}
+                  {ocrRawText && (
+                    <details className="mt-2 text-xs">
+                      <summary className="cursor-pointer font-semibold">Ver texto reconocido</summary>
+                      <p className="mt-1 whitespace-pre-wrap">{ocrRawText}</p>
+                    </details>
+                  )}
+                </div>
+              )}
 
               {/* Productos y pesajes */}
               <div className="space-y-4">
@@ -458,6 +699,14 @@ const ReceptionWizardPage: React.FC = () => {
                             inputMode="decimal"
                             className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
                           />
+                          {w.confidence !== undefined && w.confidence < 0.75 && (
+                            <span
+                              className="text-xs font-semibold text-amber-700"
+                              title={`Confianza OCR: ${Math.round(w.confidence * 100)}%`}
+                            >
+                              Revisar lectura ({Math.round(w.confidence * 100)}%)
+                            </span>
+                          )}
                           <button
                             onClick={() => setItems((prev) => prev.map((it, i) => i === index
                               ? { ...it, weighings: it.weighings.filter((_, j) => j !== wIndex) }
@@ -505,7 +754,7 @@ const ReceptionWizardPage: React.FC = () => {
                 {saving ? 'Guardando…' : 'Guardar borrador'}
               </button>
               <button
-                onClick={() => setPrintOpen(true)}
+                onClick={() => { setPrintReception(null); setPrintOpen(true); }}
                 className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
               >
                 🖨️ Imprimir formato
@@ -528,11 +777,12 @@ const ReceptionWizardPage: React.FC = () => {
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h3 className="text-lg font-bold text-slate-900">Imprimir formato</h3>
             <p className="mt-1 text-sm text-slate-500">
-              Se descargará un PDF con la cantidad de hojas indicadas; cada hoja lleva su propio folio y QR.
+              Se descargará un PDF con la cantidad de copias indicada. Todas usarán el mismo borrador, folio y QR para que puedas editar esa recepción después.
               Lo puedes guardar e imprimir cuando quieras.
             </p>
+            {errorMsg && <p className="mt-3 text-sm text-red-700" role="alert">{errorMsg}</p>}
             <label className="mt-4 block text-xs font-semibold text-slate-500">
-              Cantidad de hojas
+              Cantidad de copias
               <input
                 value={copies || ''}
                 onChange={(e) => setCopies(Number(e.target.value) || 0)}
@@ -544,7 +794,7 @@ const ReceptionWizardPage: React.FC = () => {
             </label>
             <div className="mt-5 flex justify-end gap-2">
               <button
-                onClick={() => setPrintOpen(false)}
+                onClick={() => { setPrintOpen(false); setPrintReception(null); }}
                 className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
               >
                 Cancelar
@@ -570,9 +820,12 @@ const ReceptionWizardPage: React.FC = () => {
                 <h3 className="text-lg font-bold text-slate-900">{detail.folio}</h3>
                 <p className="text-xs text-slate-500">{fmtFecha(detail.created_at)} · {detail.supplier_name || 'sin proveedor'}</p>
               </div>
-              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600">✕</button>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600" aria-label="Cerrar detalle">✕</button>
             </div>
             <div className="mt-4 space-y-3">
+              <p className="text-sm text-slate-600">
+                Temperatura: {detail.temperature_c == null ? 'Sin registrar' : `${detail.temperature_c} °C`}
+              </p>
               {detail.items?.map((it: ReceptionItem) => (
                 <div key={it.id} className="rounded-xl border border-slate-200 p-3">
                   <p className="text-sm font-bold text-slate-900">
@@ -586,6 +839,22 @@ const ReceptionWizardPage: React.FC = () => {
                   )}
                 </div>
               ))}
+            </div>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              {detail.status === 'draft' && (
+                <button
+                  onClick={() => void handleEditReception(detail.id)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Editar borrador
+                </button>
+              )}
+              <button
+                onClick={() => handlePrintSavedReception(detail)}
+                className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                Imprimir este formato
+              </button>
             </div>
           </div>
         </div>

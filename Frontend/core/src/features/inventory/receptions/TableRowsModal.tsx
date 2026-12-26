@@ -10,9 +10,8 @@ interface TableRowsModalProps {
 }
 
 /**
- * Modal para diseñar la tabla de pesajes: agrega, renombra, reordena y quita
- * las filas (cortes/productos). La fila especial `{items}` se expande a los
- * productos reales de cada recepción al imprimir.
+ * Modal para diseñar las columnas de producto de la tabla. `{items}` se expande
+ * a los productos reales de cada recepción al imprimir.
  */
 const TableRowsModal: React.FC<TableRowsModalProps> = ({ open, rows, itemNames, onChange, onClose }) => {
   const [draft, setDraft] = useState('');
@@ -51,9 +50,9 @@ const TableRowsModal: React.FC<TableRowsModalProps> = ({ open, rows, itemNames, 
       <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">Cortes de la tabla</h3>
+            <h3 className="text-lg font-bold text-slate-900">Productos de la tabla</h3>
             <p className="text-xs text-slate-500">
-              Cada fila es un corte/producto. Se imprime una columna por pesaje.
+              Cada columna es un producto y cada fila representa un pesaje.
             </p>
           </div>
           <button
@@ -66,11 +65,11 @@ const TableRowsModal: React.FC<TableRowsModalProps> = ({ open, rows, itemNames, 
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
-          {/* Filas actuales */}
+          {/* Columnas de producto actuales */}
           <div className="space-y-1.5">
             {rows.length === 0 && (
               <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-400">
-                Aún no hay filas. Agrega los cortes abajo.
+                Aún no hay productos. Agrega columnas abajo.
               </p>
             )}
             {rows.map((row, i) => (
@@ -108,10 +107,10 @@ const TableRowsModal: React.FC<TableRowsModalProps> = ({ open, rows, itemNames, 
             ))}
           </div>
 
-          {/* Agregar fila */}
+          {/* Agregar producto */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <label className="block text-xs font-semibold text-slate-500">
-              Nuevo corte / producto
+              Nuevo producto / columna
               <div className="mt-1 flex gap-2">
                 <input
                   value={draft}
@@ -152,7 +151,7 @@ const TableRowsModal: React.FC<TableRowsModalProps> = ({ open, rows, itemNames, 
               onClick={() => add('{items}')}
               className="mt-3 w-full rounded-lg border border-dashed border-indigo-300 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
             >
-              + Fila dinámica: productos de cada recepción ({'{items}'})
+              + Columnas dinámicas: productos de cada recepción ({'{items}'})
             </button>
           </div>
         </div>

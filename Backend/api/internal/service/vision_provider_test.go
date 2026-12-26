@@ -35,7 +35,7 @@ func TestParseWeight(t *testing.T) {
 
 func TestExtractWeighings(t *testing.T) {
 	text := "Carne de cerdo 12,40 kg\nPanceta 13 kg\nPrecio 2500\n"
-	analysis := extractWeighings(text)
+	analysis := extractWeighings(text, nil)
 	if len(analysis.Weighings) != 2 {
 		t.Fatalf("se esperaban 2 pesajes, hubo %d (%+v)", len(analysis.Weighings), analysis.Weighings)
 	}

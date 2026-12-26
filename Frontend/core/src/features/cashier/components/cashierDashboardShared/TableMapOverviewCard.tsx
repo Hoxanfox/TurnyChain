@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { MdMap, MdList } from 'react-icons/md';
-import { useTableLayout } from '../../layoutEditor/useTableLayout';
-import type { LayoutNode } from '../../../../../types/layout';
+import { useTableLayout } from '../layoutEditor/useTableLayout';
+import type { LayoutNode } from '../../../../types/layout';
 
 interface TableMapOverviewCardProps {
   tableNumbers: number[];
@@ -30,7 +30,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
     let bgColor = 'bg-slate-200 text-slate-800 border-slate-900 border-2';
     let hoverColor = 'hover:bg-slate-300';
     let shadow = 'shadow-sm';
-    
+
     if (porVerificarTables.includes(tableNum)) {
       bgColor = 'bg-orange-500 text-white border-slate-900 border-2';
       hoverColor = 'hover:bg-orange-600';
@@ -69,7 +69,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
   // Cálculos síncronos en el render para evitar FOUC
   let scale = 1;
   let offset = { x: 0, y: 0 };
-  
+
   if (layout.nodes && layout.nodes.length > 0 && containerSize.width > 0) {
     const minX = Math.min(...layout.nodes.map((n: LayoutNode) => n.x));
     const maxX = Math.max(...layout.nodes.map((n: LayoutNode) => n.x + (n.width || 60)));
@@ -81,7 +81,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
 
     const scaleX = containerSize.width / contentWidth;
     const scaleY = containerSize.height / contentHeight;
-    scale = Math.min(scaleX, scaleY, 1.2); 
+    scale = Math.min(scaleX, scaleY, 1.2);
 
     const scaledWidth = contentWidth * scale;
     const scaledHeight = contentHeight * scale;
@@ -92,7 +92,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
   const isReady = containerSize.width > 0 && !isLoading && layout.nodes.length > 0;
 
   return (
-    <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 flex flex-col gap-6">
+    <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 flex-1 flex flex-col gap-6 min-h-0">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-600">
@@ -103,7 +103,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
             <p className="text-xs text-slate-500 font-medium">{tableNumbers.length} mesas activas</p>
           </div>
         </div>
-        <button 
+        <button
           onClick={onOpenPagination}
           className="flex items-center gap-1.5 text-indigo-600 text-sm font-bold bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors active:scale-95"
         >
@@ -112,9 +112,9 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
         </button>
       </div>
 
-      <div 
+      <div
            ref={containerRef}
-           className="bg-slate-50 rounded-2xl overflow-hidden border border-slate-100 relative min-h-[40vh] group"
+           className="bg-slate-50 rounded-2xl overflow-hidden border border-slate-100 relative flex-1 min-h-[40vh] group"
            style={{
             backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
             backgroundSize: `${20 * scale}px ${20 * scale}px`,
@@ -130,7 +130,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
         )}
 
         {/* Nodos mapeados con escalado automático */}
-        <div 
+        <div
           className="absolute inset-0"
           style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transformOrigin: '0 0' }}
         >
@@ -199,9 +199,9 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
           const tableNum = parseInt(node.id.replace('table-', ''));
           // Solo mostrar si está activa (si el backend reportó órdenes o está en tableNumbers)
           // Pero para plano físico siempre la mostramos, así que la mostramos y si no tiene orden le ponemos color gris claro
-          
+
           const isActive = tableNumbers.includes(tableNum);
-          const styleClasses = isActive 
+          const styleClasses = isActive
             ? getTableStyle(tableNum)
             : 'bg-white text-slate-400 border-slate-900 border-2 opacity-80 hover:bg-slate-50'; // Mesa vacía
 
@@ -240,7 +240,7 @@ export const TableMapOverviewCard: React.FC<TableMapOverviewCardProps> = ({
           <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Mesas Activas (Sin posición en mapa)</h3>
           <div className="flex flex-wrap gap-2">
             {unmappedTables.map((tableNum) => (
-              <button 
+              <button
                 key={`unmapped-${tableNum}`}
                 onClick={() => onSelectTable(tableNum)}
                 className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl font-black transition-all active:scale-90 ${getTableStyle(tableNum)}`}
