@@ -157,7 +157,7 @@ func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, fi
 		return nil, fmt.Errorf("respuesta de la API de visión inválida: %w%s", err, bodySnippet(raw))
 	}
 	if len(envelope.Error) > 0 && string(envelope.Error) != "null" {
-		return nil, fmt.Errorf("la API de visión respondió %d: %s", resp.StatusCode, errorMessage(envelope.Error))
+		return nil, fmt.Errorf("la API de visión respondió %d: %s%s", resp.StatusCode, errorMessage(envelope.Error), authHint(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("la API de visión respondió %d%s", resp.StatusCode, bodySnippet(raw))
@@ -224,6 +224,16 @@ func bodySnippet(raw []byte) string {
 		s = s[:200] + "…"
 	}
 	return " — respuesta: " + s
+}
+
+// authHint aclara los errores de autenticación de Gemini: las keys nuevas
+// tardan ~1 minuto en activarse y las keys sin restricciones son rechazadas
+// (deben estar restringidas a la API de Gemini).
+func authHint(status int) string {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return " — si la key es nueva, espera ~1 minuto y reintenta; además la key debe estar restringida a la API de Gemini (AI Studio → API keys → 'Restrict to Gemini API only')"
+	}
+	return ""
 }
 
 // messageText extrae el texto del "message" de un choice: puede venir como
