@@ -225,8 +225,8 @@ func (h *ReceptionHandler) BagMovement(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// AnalyzePhoto lee una foto con el modelo de visión LOCAL (sin APIs pagas) y
-// devuelve los pesos detectados para precargar la recepción.
+// AnalyzePhoto lee una foto con la cadena de visión (API de nube con respaldo
+// en el OCR local) y devuelve los pesos detectados para precargar la recepción.
 func (h *ReceptionHandler) AnalyzePhoto(c *fiber.Ctx) error {
 	file, err := c.FormFile("photo")
 	if err != nil {

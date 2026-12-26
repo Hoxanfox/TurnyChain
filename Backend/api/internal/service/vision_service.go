@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,10 @@ type PhotoAnalysis struct {
 	Weighings       []PhotoWeighing `json:"weighings"`
 	TotalKg         float64         `json:"total_kg"`
 	VisionModelUsed bool            `json:"vision_model_used,omitempty"`
+	// Engine indica qué motor leyó la foto: el modelo de la API
+	// ("gemini-2.5-flash-lite", "deepseek-flash"...), "ollama-local" (modelo
+	// visual local) o "ocr-local" (RapidOCR).
+	Engine string `json:"engine,omitempty"`
 }
 
 // VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
@@ -48,23 +53,108 @@ type VisionService interface {
 }
 
 type visionService struct {
-	baseURL string
-	client  *http.Client
+	baseURL  string
+	client   *http.Client
+	settings SettingService
 }
 
-func NewVisionService() VisionService {
+// Valores por defecto de la cadena de visión: Gemini vía su endpoint
+// compatible con OpenAI (se puede cambiar a DeepSeek, Qwen-VL, Groq...).
+const (
+	defaultVisionProvider = "auto"
+	defaultVisionBaseURL  = "https://generativelanguage.googleapis.com/v1beta/openai"
+	defaultVisionModel    = "gemini-2.5-flash-lite"
+)
+
+type visionConfig struct {
+	Mode    string // auto | api | local
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
+// loadConfig resuelve la configuración: settings (BD) -> entorno -> default.
+func (s *visionService) loadConfig() visionConfig {
+	return visionConfig{
+		Mode:    strings.ToLower(strings.TrimSpace(s.resolveSetting("vision_provider", defaultVisionProvider))),
+		BaseURL: s.resolveSetting("vision_base_url", defaultVisionBaseURL),
+		Model:   s.resolveSetting("vision_model", defaultVisionModel),
+		APIKey:  s.resolveSetting("vision_api_key", ""),
+	}
+}
+
+// resolveSetting busca primero en settings (los secretos salen descifrados) y
+// luego en el entorno (VISION_PROVIDER, VISION_API_KEY...).
+func (s *visionService) resolveSetting(key, fallback string) string {
+	if s.settings != nil {
+		if st, err := s.settings.GetSetting(key); err == nil && st != nil && strings.TrimSpace(st.Value) != "" {
+			return strings.TrimSpace(st.Value)
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv(strings.ToUpper(key))); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// NewVisionService crea el servicio de visión. settings puede ser nil (solo
+// se leerán las variables de entorno).
+func NewVisionService(settings SettingService) VisionService {
 	base := strings.TrimSpace(os.Getenv("OCR_SERVICE_URL"))
 	if base == "" {
 		base = "http://ocr:8090"
 	}
 	return &visionService{
-		baseURL: strings.TrimRight(base, "/"),
-		client:  &http.Client{Timeout: 120 * time.Second},
+		baseURL:  strings.TrimRight(base, "/"),
+		client:   &http.Client{Timeout: 120 * time.Second},
+		settings: settings,
 	}
 }
 
 // AnalyzePhoto envía la imagen al OCR local y extrae los pesos que encuentra.
+// AnalyzePhoto lee la foto con la cadena de respaldo:
+//  1. API de visión en la nube (Gemini, DeepSeek, Qwen-VL...) si está
+//     configurada y el modo no es "local".
+//  2. Respaldo: microservicio OCR local (Ollama/Qwen2.5-VL o RapidOCR).
 func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*PhotoAnalysis, error) {
+	image, err := io.ReadAll(content)
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo leer la foto: %w", err)
+	}
+	if len(image) == 0 {
+		return nil, fmt.Errorf("la foto está vacía")
+	}
+
+	cfg := s.loadConfig()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// 1) API de visión en la nube.
+	if cfg.Mode != "local" && cfg.APIKey != "" {
+		provider := newOpenAICompatibleProvider(cfg.BaseURL, cfg.Model, cfg.APIKey)
+		analysis, apiErr := provider.Analyze(ctx, image, filename)
+		if apiErr == nil {
+			analysis.Engine = provider.Name()
+			return analysis, nil
+		}
+		if cfg.Mode == "api" {
+			// Modo estricto: sin respaldo local.
+			return nil, fmt.Errorf("la API de visión falló: %w", apiErr)
+		}
+		// Modo auto: se cae al OCR local.
+	}
+
+	if cfg.Mode == "api" {
+		return nil, fmt.Errorf("falta la API key de visión (configura vision_api_key)")
+	}
+
+	// 2) Respaldo local: microservicio OCR (Ollama/Qwen2.5-VL o RapidOCR).
+	return s.analyzeWithOCRService(filename, image)
+}
+
+// analyzeWithOCRService envía la imagen al microservicio OCR local y arma el
+// análisis (pesos por fila/columna, folio y QR).
+func (s *visionService) analyzeWithOCRService(filename string, image []byte) (*PhotoAnalysis, error) {
 	// Arma el multipart hacia el microservicio OCR.
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
@@ -72,7 +162,7 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	if err != nil {
 		return nil, err
 	}
-	if _, err := io.Copy(part, content); err != nil {
+	if _, err := part.Write(image); err != nil {
 		return nil, err
 	}
 	if err := writer.Close(); err != nil {
@@ -154,6 +244,11 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 		analysis = extractWeighings(payload.Text, payload.Lines)
 	}
 	analysis.ReceptionID = extractReceptionID(payload.QRCode)
+	if analysis.VisionModelUsed {
+		analysis.Engine = "ollama-local"
+	} else {
+		analysis.Engine = "ocr-local"
+	}
 	return analysis, nil
 }
 

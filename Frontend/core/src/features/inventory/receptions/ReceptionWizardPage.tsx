@@ -95,7 +95,7 @@ const buildPhotoItems = (analysis: PhotoAnalysis, existingItems: DraftItem[]): D
           (index + 1) * MAX_WEIGHING_SLOTS,
         );
         const photoNote = analysis.raw_text
-          ? `Leído de la foto: ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}`
+          ? `Leído de la foto (${analysis.engine || 'IA'}): ${analysis.raw_text.replace(/\n/g, ' · ').slice(0, 140)}`
           : '';
         return {
           item_name: group.weighings.length > MAX_WEIGHING_SLOTS

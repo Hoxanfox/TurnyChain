@@ -139,7 +139,7 @@ func main() {
 	tableService := service.NewTableService(tableRepo)
 	categoryService := service.NewCategoryService(categoryRepo)
 	receptionService := service.NewReceptionService(receptionRepo)
-	visionService := service.NewVisionService()
+	visionService := service.NewVisionService(settingService)
 	ingredientService := service.NewIngredientService(ingredientRepo)
 	accompanimentService := service.NewAccompanimentService(accompanimentRepo)
 	stationService := service.NewStationService(stationRepo)
