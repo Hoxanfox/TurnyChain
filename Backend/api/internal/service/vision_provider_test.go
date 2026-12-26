@@ -2,8 +2,10 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -108,6 +110,45 @@ func TestMessageContent(t *testing.T) {
 	}
 	if got := messageContent([]byte(`[{"type":"text","text":"linea1"},{"text":"linea2"}]`)); got != "linea1\nlinea2\n" {
 		t.Fatalf("bloques content = %q", got)
+	}
+}
+
+// Gemini envuelve los errores en un array JSON ([{"error": {...}}]): el parser
+// debe leerlo y devolver el mensaje real del proveedor.
+func TestOpenAIProviderHandlesGeminiArrayError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`[{"error": {"code": 400, "message": "Please pass a valid API key", "status": "INVALID_ARGUMENT"}}]`))
+	}))
+	defer server.Close()
+
+	provider := newOpenAICompatibleProvider(server.URL, "gemini-2.5-flash-lite", "key-mala")
+	_, err := provider.Analyze(context.Background(), []byte("imagen"), "foto.jpg")
+	if err == nil {
+		t.Fatal("se esperaba error con la respuesta de Gemini")
+	}
+	if !strings.Contains(err.Error(), "Please pass a valid API key") {
+		t.Fatalf("el error debe traer el mensaje del proveedor, llegó: %v", err)
+	}
+}
+
+// Las respuestas exitosas también pueden venir envueltas en array y con el
+// contenido como lista de partes.
+func TestOpenAIProviderHandlesArrayResponseWithPartsContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+		_, _ = w.Write([]byte(`[{"choices":[{"message":{"role":"assistant","content":[{"type":"text","text":"{\"weighings\":[{\"weight_kg\":7.25}],\"raw_text\":\"7,25 kg\"}"}]}}]}]`))
+	}))
+	defer server.Close()
+
+	provider := newOpenAICompatibleProvider(server.URL, "modelo-test", "key-test")
+	analysis, err := provider.Analyze(context.Background(), []byte("imagen"), "foto.jpg")
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if len(analysis.Weighings) != 1 || analysis.Weighings[0].WeightKg != 7.25 {
+		t.Fatalf("pesajes = %+v, se esperaba 7.25 kg", analysis.Weighings)
 	}
 }
 

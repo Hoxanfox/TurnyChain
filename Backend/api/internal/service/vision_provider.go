@@ -139,37 +139,107 @@ func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, fi
 	}
 	defer resp.Body.Close()
 
-	var parsed struct {
-		Choices []struct {
-			Message struct {
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("no se pudo leer la respuesta de la API de visión: %w", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return nil, fmt.Errorf("respuesta de la API de visión inválida: %w", err)
+	// Algunos proveedores (Gemini) envuelven la respuesta en un array JSON:
+	// [{"error": {...}}] o [{"choices": [...]}]. Se normaliza antes de leerla.
+	raw = firstJSONValue(raw)
+
+	var envelope struct {
+		Choices []struct {
+			Message json.RawMessage `json:"message"`
+		} `json:"choices"`
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, fmt.Errorf("respuesta de la API de visión inválida: %w%s", err, bodySnippet(raw))
+	}
+	if len(envelope.Error) > 0 && string(envelope.Error) != "null" {
+		return nil, fmt.Errorf("la API de visión respondió %d: %s", resp.StatusCode, errorMessage(envelope.Error))
 	}
 	if resp.StatusCode != http.StatusOK {
-		detail := ""
-		if parsed.Error != nil {
-			detail = ": " + parsed.Error.Message
-		}
-		return nil, fmt.Errorf("la API de visión respondió %d%s", resp.StatusCode, detail)
+		return nil, fmt.Errorf("la API de visión respondió %d%s", resp.StatusCode, bodySnippet(raw))
 	}
-	if len(parsed.Choices) == 0 {
-		return nil, fmt.Errorf("la API de visión no devolvió resultados")
+	if len(envelope.Choices) == 0 {
+		return nil, fmt.Errorf("la API de visión no devolvió resultados%s", bodySnippet(raw))
 	}
 
-	content := messageContent(parsed.Choices[0].Message.Content)
+	content := messageText(envelope.Choices[0].Message)
 	analysis, err := parseVisionJSON(content)
 	if err != nil {
 		// Último recurso: la heurística de regex sobre el texto del modelo.
 		return extractWeighings(content, nil), nil
 	}
 	return analysis, nil
+}
+
+// firstJSONValue normaliza cuerpos JSON envueltos en array (como los errores
+// de Gemini): [{"error":...}] -> {"error":...}. Un array vacío se lee como
+// objeto vacío para que el error posterior sea claro.
+func firstJSONValue(raw []byte) []byte {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return raw
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(trimmed, &items); err != nil {
+		return raw
+	}
+	if len(items) == 0 {
+		return []byte("{}")
+	}
+	return items[0]
+}
+
+// errorMessage extrae el mensaje de un campo "error" tolerando sus formas:
+// {"message":"..."} / "texto" / lo que sea que devuelva el proveedor.
+func errorMessage(raw json.RawMessage) string {
+	var obj struct {
+		Message string `json:"message"`
+		Status  string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil && strings.TrimSpace(obj.Message) != "" {
+		if strings.TrimSpace(obj.Status) != "" {
+			return obj.Message + " (" + obj.Status + ")"
+		}
+		return obj.Message
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil && strings.TrimSpace(s) != "" {
+		return s
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// bodySnippet recorta el cuerpo de la respuesta para mostrarlo en errores
+// (así un formato desconocido se diagnostica de inmediato).
+func bodySnippet(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" {
+		return ""
+	}
+	if len(s) > 200 {
+		s = s[:200] + "…"
+	}
+	return " — respuesta: " + s
+}
+
+// messageText extrae el texto del "message" de un choice: puede venir como
+// objeto {content: "..."} o {content: [{text:...}]}, como lista de partes o
+// como string directo.
+func messageText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var obj struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &obj); err == nil && len(obj.Content) > 0 && string(obj.Content) != "null" {
+		return messageContent(obj.Content)
+	}
+	return messageContent(raw)
 }
 
 // messageContent acepta content como string o como lista de bloques de texto
