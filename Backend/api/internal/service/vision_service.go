@@ -67,10 +67,12 @@ type visionService struct {
 
 // Valores por defecto de la cadena de visión: Gemini vía su endpoint
 // compatible con OpenAI (se puede cambiar a DeepSeek, Qwen-VL, Groq...).
+// gemini-3.5-flash-lite es el modelo actual barato para análisis de
+// documentos/fotos (gemini-2.5-flash-lite sigue disponible por si acaso).
 const (
 	defaultVisionProvider = "auto"
 	defaultVisionBaseURL  = "https://generativelanguage.googleapis.com/v1beta/openai"
-	defaultVisionModel    = "gemini-2.5-flash-lite"
+	defaultVisionModel    = "gemini-3.5-flash-lite"
 )
 
 type visionConfig struct {

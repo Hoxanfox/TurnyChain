@@ -26,7 +26,13 @@ interface VisionPreset {
 const VISION_PRESETS: VisionPreset[] = [
   {
     id: 'gemini',
-    label: 'Gemini 2.5 Flash-Lite (barato, recomendado)',
+    label: 'Gemini 3.5 Flash-Lite (barato, recomendado)',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-3.5-flash-lite',
+  },
+  {
+    id: 'gemini25',
+    label: 'Gemini 2.5 Flash-Lite (anterior, sigue disponible)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     model: 'gemini-2.5-flash-lite',
   },
@@ -279,6 +285,10 @@ const VisionSettingsPanel: React.FC = () => {
             className={inputClass}
             autoComplete="off"
           />
+          <span className="mt-1 block font-normal text-gray-400">
+            Google AI Studio: la key debe estar restringida a la API de Gemini
+            (“Restrict to Gemini API only”) y, si es nueva, tarda ~1 minuto en activarse.
+          </span>
         </label>
       </div>
 
