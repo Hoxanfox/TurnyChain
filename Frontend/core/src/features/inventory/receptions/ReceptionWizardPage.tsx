@@ -35,6 +35,25 @@ const emptyItem = (): DraftItem => ({
 
 const MAX_PHOTO_SIZE_BYTES = 15 * 1024 * 1024;
 
+/**
+ * Traduce los errores de la lectura de fotos a mensajes amigables para el
+ * usuario (foto corrupta, tiempo agotado, motores caídos...).
+ */
+const visionErrorMessage = (err: any): string => {
+  const status = err?.response?.status;
+  const serverError = typeof err?.response?.data?.error === 'string' ? err.response.data.error : '';
+  if (/no se pudo abrir|inv[áa]lida/i.test(serverError)) {
+    return 'La foto no se pudo abrir (formato no soportado o archivo corrupto). Intenta con otra imagen.';
+  }
+  if (err?.code === 'ECONNABORTED' || /timeout/i.test(err?.message || '')) {
+    return 'La lectura tardó demasiado. Intenta con una foto más pequeña.';
+  }
+  if (status === 502 || status === 504) {
+    return 'Ningún motor pudo leer la foto en este momento. Revisa que el servicio OCR o la API de visión estén activos (Admin → Lectura de fotos).';
+  }
+  return serverError || 'No se pudo analizar la foto. Intenta de nuevo.';
+};
+
 const fmtFecha = (iso: string) => new Date(iso).toLocaleString('es-CO');
 
 const STATUS_LABEL: Record<string, string> = {
@@ -139,6 +158,7 @@ const ReceptionWizardPage: React.FC = () => {
   const [printing, setPrinting] = useState(false);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [ocrRawText, setOcrRawText] = useState<string | null>(null);
+  const [engineInfo, setEngineInfo] = useState<{ engine: string; fallback: boolean; reason?: string } | null>(null);
 
   const loadReceptions = async () => {
     if (!token) return;
@@ -332,8 +352,14 @@ const ReceptionWizardPage: React.FC = () => {
     setErrorMsg(null);
     setPhotoMessage(null);
     setOcrRawText(null);
+    setEngineInfo(null);
     try {
       const analysis = await receptionsAPI.analyzePhoto(file, token);
+      setEngineInfo({
+        engine: analysis.engine || 'IA',
+        fallback: !!analysis.fallback,
+        reason: analysis.fallback_reason,
+      });
       const [receptionByID, receptionByFolio] = await Promise.all([
         analysis.reception_id
           ? receptionsAPI.getByIdOrNull(analysis.reception_id, token)
@@ -386,7 +412,7 @@ const ReceptionWizardPage: React.FC = () => {
       setErrorMsg(null);
       setFormOpen(true);
     } catch (err: any) {
-      setErrorMsg(err?.response?.data?.error || 'No se pudo analizar la foto (¿servicio OCR activo?).');
+      setErrorMsg(visionErrorMessage(err));
     } finally {
       setAnalyzing(false);
       e.target.value = '';
@@ -515,6 +541,18 @@ const ReceptionWizardPage: React.FC = () => {
             role="status"
             aria-live="polite"
           >
+            {engineInfo && (
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${engineInfo.fallback ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                  📷 Leído con {engineInfo.engine}
+                </span>
+                {engineInfo.fallback && (
+                  <span className="text-xs text-amber-700">
+                    Respaldo local: la API de visión falló{engineInfo.reason ? ` (${engineInfo.reason.slice(0, 100)})` : ''}
+                  </span>
+                )}
+              </div>
+            )}
             <p>{photoMessage}</p>
             {ocrRawText && (
               <details className="mt-2 text-xs">
@@ -633,6 +671,18 @@ const ReceptionWizardPage: React.FC = () => {
 
               {(photoMessage || ocrRawText) && (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status" aria-live="polite">
+                  {engineInfo && (
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${engineInfo.fallback ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                        📷 Leído con {engineInfo.engine}
+                      </span>
+                      {engineInfo.fallback && (
+                        <span className="text-xs text-amber-700">
+                          Respaldo local: la API de visión falló{engineInfo.reason ? ` (${engineInfo.reason.slice(0, 100)})` : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {photoMessage && <p>{photoMessage}</p>}
                   {ocrRawText && (
                     <details className="mt-2 text-xs">

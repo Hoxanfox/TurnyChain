@@ -44,6 +44,10 @@ type PhotoAnalysis struct {
 	// ("gemini-2.5-flash-lite", "deepseek-flash"...), "ollama-local" (modelo
 	// visual local) o "ocr-local" (RapidOCR).
 	Engine string `json:"engine,omitempty"`
+	// Fallback marca que se usó el motor local porque la API de visión falló
+	// (modo auto). FallbackReason trae el motivo, para avisar al usuario.
+	Fallback       bool   `json:"fallback,omitempty"`
+	FallbackReason string `json:"fallback_reason,omitempty"`
 }
 
 // VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
@@ -129,6 +133,8 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
+	fallbackReason := ""
+
 	// 1) API de visión en la nube.
 	if cfg.Mode != "local" && cfg.APIKey != "" {
 		provider := newOpenAICompatibleProvider(cfg.BaseURL, cfg.Model, cfg.APIKey)
@@ -141,7 +147,8 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 			// Modo estricto: sin respaldo local.
 			return nil, fmt.Errorf("la API de visión falló: %w", apiErr)
 		}
-		// Modo auto: se cae al OCR local.
+		// Modo auto: se cae al OCR local y se avisa el motivo.
+		fallbackReason = apiErr.Error()
 	}
 
 	if cfg.Mode == "api" {
@@ -149,7 +156,15 @@ func (s *visionService) AnalyzePhoto(filename string, content io.Reader) (*Photo
 	}
 
 	// 2) Respaldo local: microservicio OCR (Ollama/Qwen2.5-VL o RapidOCR).
-	return s.analyzeWithOCRService(filename, image)
+	analysis, err := s.analyzeWithOCRService(filename, image)
+	if err != nil {
+		return nil, err
+	}
+	if fallbackReason != "" {
+		analysis.Fallback = true
+		analysis.FallbackReason = fallbackReason
+	}
+	return analysis, nil
 }
 
 // analyzeWithOCRService envía la imagen al microservicio OCR local y arma el
