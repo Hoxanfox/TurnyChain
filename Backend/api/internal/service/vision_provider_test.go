@@ -1,6 +1,11 @@
 package service
 
-import "testing"
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 // Pruebas del parser de la Fase 1: pesos es-CO, JSON del modelo y fallbacks.
 
@@ -103,5 +108,26 @@ func TestMessageContent(t *testing.T) {
 	}
 	if got := messageContent([]byte(`[{"type":"text","text":"linea1"},{"text":"linea2"}]`)); got != "linea1\nlinea2\n" {
 		t.Fatalf("bloques content = %q", got)
+	}
+}
+
+func TestAnalyzePhotoWithoutAPIKeyUsesLocalWithoutFallbackMark(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"text": "Panceta 12,40 kg", "lines": [], "qr_code": ""}`))
+	}))
+	defer server.Close()
+
+	svc := &visionService{baseURL: server.URL, client: server.Client()}
+	analysis, err := svc.AnalyzePhoto("foto.jpg", bytes.NewReader([]byte("image")))
+	if err != nil {
+		t.Fatalf("analyze photo: %v", err)
+	}
+	if analysis.Engine != "ocr-local" {
+		t.Fatalf("engine = %q, se esperaba ocr-local", analysis.Engine)
+	}
+	// Sin API key no hay "respaldo": el local es la elección, no una caída.
+	if analysis.Fallback {
+		t.Fatalf("no se esperaba marca de fallback: %+v", analysis)
 	}
 }

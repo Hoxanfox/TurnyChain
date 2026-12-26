@@ -43,6 +43,10 @@ export interface PhotoAnalysis {
   total_kg: number;
   /** Motor que leyó la foto: modelo de la API ("gemini-2.5-flash-lite"...) o "ocr-local". */
   engine?: string;
+  /** true si se usó el respaldo local porque la API de visión falló (modo auto). */
+  fallback?: boolean;
+  /** Motivo del respaldo (error de la API), para avisar al usuario. */
+  fallback_reason?: string;
 }
 
 /** Resultado de un motor en la comparación de la Fase 2 (Admin). */
