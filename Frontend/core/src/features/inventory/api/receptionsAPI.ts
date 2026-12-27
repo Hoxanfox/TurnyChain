@@ -152,7 +152,7 @@ export const receptionsAPI = {
   cancel: async (id: string, token: string): Promise<void> => {
     await axios.post(`${API_URL}/receptions/${id}/cancel`, {}, auth(token));
   },
-  listBags: async (token: string, params: { status?: string; item_type?: string; item_name?: string; page?: number } = {}): Promise<{ data: StockBag[]; total: number }> => {
+  listBags: async (token: string, params: { status?: string; item_type?: string; item_name?: string; page?: number; limit?: number } = {}): Promise<{ data: StockBag[]; total: number }> => {
     const response = await axios.get(`${API_URL}/inventory/bags`, { params, ...auth(token) });
     return response.data as { data: StockBag[]; total: number };
   },
