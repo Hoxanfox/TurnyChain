@@ -401,6 +401,13 @@ const ReceptionWizardPage: React.FC = () => {
       setTemperature(existing?.temperature_c == null ? '' : String(existing.temperature_c));
       setNotes(existing?.notes ?? '');
       setItems(importedItems);
+      // Campos del formato leídos de la foto (proveedor, temp, firma): solo
+      // rellenan lo que siga vacío.
+      setSupplier((prev) => prev || analysis.supplier_name || '');
+      setTemperature((prev) => prev || (analysis.temperature_c != null ? String(analysis.temperature_c) : ''));
+      if (analysis.received_by_name) {
+        setNotes((prev) => prev || `Recibido por: ${analysis.received_by_name}`);
+      }
 
       const folioMessage = existing
         ? `Se encontró el borrador ${existing.folio}; puedes revisar y guardar los cambios.`
@@ -408,7 +415,10 @@ const ReceptionWizardPage: React.FC = () => {
       const weighingMessage = analysis.weighings.length > 0
         ? `${analysis.weighings.length} pesajes detectados. Revisa las lecturas antes de guardar; el OCR puede omitir o confundir números.`
         : 'No se detectaron pesos automáticamente. Puedes revisar el texto reconocido y agregarlos manualmente.';
-      setPhotoMessage(`${folioMessage} ${weighingMessage}`);
+      const fieldsMessage = analysis.received_by_name
+        ? `Firma de quien recibe: ${analysis.received_by_name}.`
+        : '';
+      setPhotoMessage(`${folioMessage} ${weighingMessage} ${fieldsMessage}`.trim());
       setErrorMsg(null);
       setFormOpen(true);
     } catch (err: any) {
@@ -734,20 +744,20 @@ const ReceptionWizardPage: React.FC = () => {
                     {/* Casillas de pesaje (hasta 10) */}
                     <div className="space-y-1.5 p-4">
                       {item.weighings.map((w, wIndex) => (
-                        <div key={wIndex} className="flex items-center gap-2">
+                        <div key={wIndex} className="flex flex-wrap items-center gap-2">
                           <span className="w-6 text-center text-xs font-bold text-slate-400">{wIndex + 1}.</span>
                           <input
                             value={w.label}
                             onChange={(e) => updateWeighing(index, wIndex, { label: e.target.value })}
                             placeholder="Etiqueta (opcional)"
-                            className="w-40 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                            className="w-full min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs sm:w-40 sm:flex-none"
                           />
                           <input
                             value={w.weight_kg || ''}
                             onChange={(e) => updateWeighing(index, wIndex, { weight_kg: Number(e.target.value) })}
                             placeholder="Peso kg"
                             inputMode="decimal"
-                            className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                            className="w-24 rounded-lg border border-slate-200 px-2 py-1.5 text-xs sm:w-28"
                           />
                           {w.confidence !== undefined && w.confidence < 0.75 && (
                             <span

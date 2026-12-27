@@ -33,7 +33,7 @@ type VisionProvider interface {
 const visionPrompt = `Eres un extractor de datos para una recepción de mercancía. Analiza la foto (puede ser una pantalla de báscula, un ticket de pesaje, una planilla marcada a mano o una etiqueta) y extrae todos los pesos visibles.
 
 Responde ÚNICAMENTE con un JSON válido, sin texto adicional y sin vallas de código, con exactamente esta forma:
-{"weighings":[{"item_name":"producto o corte","label":"descripción corta","weight_kg":12.4}],"raw_text":"todo el texto legible de la foto"}
+{"weighings":[{"item_name":"producto o corte","label":"descripción corta","weight_kg":12.4}],"supplier_name":"proveedor","temperature_c":4.5,"received_by_name":"nombre de quien firma o recibe","raw_text":"todo el texto legible de la foto"}
 
 Reglas:
 - weight_kg siempre en kilogramos: convierte gramos (g) y libras (lb) a kg.
@@ -42,6 +42,9 @@ Reglas:
 - Si un valor no es un peso (precios, fechas, teléfonos), no lo incluyas.
 - item_name: el producto/corte más cercano al peso; si no hay, deja la cadena vacía.
 - label: la fila o etiqueta del pesaje (por ejemplo "Pesaje 01"); si no hay, deja la cadena vacía.
+- supplier_name: el proveedor escrito en el formato ("Proveedor:"); vacío si no aparece.
+- temperature_c: la temperatura en °C ("Temp.:"); null si no aparece.
+- received_by_name: el nombre escrito junto a "Firma quien recibe" o "Recibido por" (puede estar a mano); vacío si no se lee.
 - raw_text: transcribe todo el texto legible respetando los saltos de línea.`
 
 type openaiCompatibleProvider struct {
@@ -170,7 +173,9 @@ func (p *openaiCompatibleProvider) Analyze(ctx context.Context, image []byte, fi
 	analysis, err := parseVisionJSON(content)
 	if err != nil {
 		// Último recurso: la heurística de regex sobre el texto del modelo.
-		return extractWeighings(content, nil), nil
+		fallback := extractWeighings(content, nil)
+		fillFormFields(fallback, content)
+		return fallback, nil
 	}
 	return analysis, nil
 }
@@ -298,7 +303,10 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 			Weight     flexFloat `json:"weight"`
 			Confidence flexFloat `json:"confidence"`
 		} `json:"weighings"`
-		RawText string `json:"raw_text"`
+		SupplierName   string    `json:"supplier_name"`
+		TemperatureC   flexFloat `json:"temperature_c"`
+		ReceivedByName string    `json:"received_by_name"`
+		RawText        string    `json:"raw_text"`
 	}
 	if err := json.Unmarshal([]byte(s[start:end+1]), &parsed); err != nil {
 		return nil, fmt.Errorf("JSON del modelo inválido: %w", err)
@@ -308,6 +316,13 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 		RawText:        parsed.RawText,
 		ReceptionFolio: extractReceptionFolio(parsed.RawText),
 		Weighings:      []PhotoWeighing{},
+		SupplierName:   strings.TrimSpace(parsed.SupplierName),
+		ReceivedByName: strings.TrimSpace(parsed.ReceivedByName),
+	}
+	// temperature_c puede venir como número o cadena ("4,5"); 0 = no trajo.
+	if parsed.TemperatureC != 0 {
+		temp := float64(parsed.TemperatureC)
+		analysis.TemperatureC = &temp
 	}
 	for _, w := range parsed.Weighings {
 		value := float64(w.WeightKg)
@@ -331,8 +346,12 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 		if strings.TrimSpace(text) == "" {
 			text = content
 		}
-		return extractWeighings(text, nil), nil
+		fallback := extractWeighings(text, nil)
+		fillFormFields(fallback, text)
+		return fallback, nil
 	}
+	// Lo que el modelo no trajo estructurado se completa del texto reconocido.
+	fillFormFields(analysis, parsed.RawText)
 	return analysis, nil
 }
 

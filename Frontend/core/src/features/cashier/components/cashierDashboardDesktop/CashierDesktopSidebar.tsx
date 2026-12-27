@@ -31,6 +31,8 @@ import {
   MdInsights,
   MdLogout,
   MdBuild,
+  MdLocalShipping,
+  MdShoppingBag,
 } from 'react-icons/md';
 
 interface CashierDesktopSidebarProps {
@@ -179,6 +181,8 @@ export const CashierDesktopSidebar: React.FC<CashierDesktopSidebarProps> = ({
             <SidebarItem icon={<MdMap />} text="Editar Plano de Mesas" onClick={() => run(onOpenLayoutEditor)} accent="text-amber-300" />
             <SidebarItem icon={<MdPrint />} text="Monitor de Impresión" onClick={() => run(onOpenPrintMonitor)} badge={failedPrintCount} badgeClass="bg-red-500 text-white" />
             <SidebarItem icon={<MdBuild />} text="Impresoras y Estaciones" onClick={() => run(() => navigate('/cashier/printers'))} />
+            <SidebarItem icon={<MdLocalShipping />} text="Recepción de Mercancía" onClick={() => run(() => navigate('/inventory/receptions'))} accent="text-teal-300" />
+            <SidebarItem icon={<MdShoppingBag />} text="Bodega de Bolsas" onClick={() => run(() => navigate('/inventory/bags'))} accent="text-teal-300" />
           </div>
 
           <div className="space-y-1">
