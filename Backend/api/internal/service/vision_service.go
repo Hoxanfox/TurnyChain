@@ -395,7 +395,7 @@ type detectedWeighing struct {
 	y        float64
 }
 
-var bareIntegerLineRegex = regexp.MustCompile(`^\+?\d{1,3}$`)
+var bareIntegerLineRegex = regexp.MustCompile(`^\+?\d{1,6}$`)
 var productLabelExclusionRegex = regexp.MustCompile(`(?i)(recepci[oó]n|mercanc[ií]a|control|bodega|pesajes?|bolsas?|producto|proveedor|temp|firma|escanea|folio|hoja|total|kg\b|^\s*n[º°.]|^\s*rec\b|^\s*\d)`)
 var weighingRowLabelRegex = regexp.MustCompile(`(?i)^\s*(?:pesaje|peso|bolsa)\s*(?:n[.º°o]*\s*)?[#º°.-]?\s*\d+\s*$`)
 var lettersRegex = regexp.MustCompile(`\pL`)
@@ -480,8 +480,14 @@ func extractReceptionID(qrCode string) string {
 	return id.String()
 }
 
-// weightRegex detecta pesos típicos de báscula: "12,40 kg", "12.4 kg", "12,40".
-var weightRegex = regexp.MustCompile(`(?i)(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|kgs|kilos?)?`)
+// weightRegex detecta pesos típicos de báscula: "12,40 kg", "12.4 kg", "12,40",
+// "1000", "20000". Se aceptan hasta 6 dígitos enteros: hay piezas de más de
+// 500 kg y no deben descartarse (p. ej. 1000 kg o 20000 kg).
+var weightRegex = regexp.MustCompile(`(?i)(\d{1,6}(?:[.,]\d{1,3})?)\s*(kg|kgs|kilos?)?`)
+
+// maxWeighingKg es el tope de cordura para un peso (100 toneladas): descarta
+// basura como identificadores, pero deja pasar cualquier pieza real.
+const maxWeighingKg = 100000
 
 func hasWeightValue(line string) bool {
 	return len(extractLineWeighings(line, true, 0, "")) > 0
@@ -581,7 +587,7 @@ func extractLineWeighings(line string, allowBareInteger bool, confidence float64
 	out := make([]detectedWeighing, 0, len(matches))
 	for _, match := range matches {
 		value, err := parseWeight(match[1])
-		if err != nil || value <= 0 || value > 500 {
+		if err != nil || value <= 0 || value > maxWeighingKg {
 			continue
 		}
 		hasUnit := len(match) > 2 && strings.TrimSpace(match[2]) != ""

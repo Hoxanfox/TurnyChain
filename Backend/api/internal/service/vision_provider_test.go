@@ -148,6 +148,46 @@ func TestFillFormFieldsIgnoresEmptyBlanks(t *testing.T) {
 	}
 }
 
+// Los pesos grandes (1000, 20000 kg) son válidos: no deben descartarse por el
+// tope viejo de 500 kg ni por la cantidad de dígitos.
+func TestExtractWeighingsKeepsLargeWeightsInTable(t *testing.T) {
+	lines := []ocrLine{
+		{Text: "COSTILLA", X: 0.35, Y: 0.2},
+		{Text: "BONDIOLA", X: 0.65, Y: 0.2},
+		{Text: "Pesaje 01", X: 0.1, Y: 0.3},
+		{Text: "1000", X: 0.35, Y: 0.3},
+		{Text: "20000", X: 0.65, Y: 0.3},
+	}
+	analysis := extractWeighings("", lines)
+
+	if len(analysis.Weighings) != 2 {
+		t.Fatalf("se esperaban 2 pesajes, hubo %d: %+v", len(analysis.Weighings), analysis.Weighings)
+	}
+	if analysis.Weighings[0].WeightKg != 1000 || analysis.Weighings[0].ItemName != "COSTILLA" {
+		t.Fatalf("pesaje 0 = %+v, se esperaba 1000 kg de COSTILLA", analysis.Weighings[0])
+	}
+	if analysis.Weighings[1].WeightKg != 20000 || analysis.Weighings[1].ItemName != "BONDIOLA" {
+		t.Fatalf("pesaje 1 = %+v, se esperaba 20000 kg de BONDIOLA", analysis.Weighings[1])
+	}
+	if analysis.TotalKg != 21000 {
+		t.Fatalf("total = %v, se esperaba 21000", analysis.TotalKg)
+	}
+}
+
+func TestParseVisionJSONKeepsLargeWeights(t *testing.T) {
+	content := `{"weighings":[{"item_name":"COSTILLA","weight_kg":1000},{"item_name":"BONDIOLA","weight_kg":20000}],"raw_text":""}`
+	analysis, err := parseVisionJSON(content)
+	if err != nil {
+		t.Fatalf("parseVisionJSON devolvió error: %v", err)
+	}
+	if len(analysis.Weighings) != 2 || analysis.Weighings[0].WeightKg != 1000 || analysis.Weighings[1].WeightKg != 20000 {
+		t.Fatalf("pesajes = %+v, se esperaban 1000 y 20000", analysis.Weighings)
+	}
+	if analysis.TotalKg != 21000 {
+		t.Fatalf("total = %v, se esperaba 21000", analysis.TotalKg)
+	}
+}
+
 func TestMessageContent(t *testing.T) {
 	if got := messageContent([]byte(`"hola"`)); got != "hola" {
 		t.Fatalf("string content = %q", got)

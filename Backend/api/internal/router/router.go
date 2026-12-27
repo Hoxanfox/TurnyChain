@@ -128,6 +128,7 @@ func SetupRoutes(app *fiber.App, authHandler *handler.AuthHandler, userHandler *
 	receptions.Post("/analyze-photo", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.AnalyzePhoto)
 	receptions.Post("/analyze-photo/compare", middleware.RequireRole("admin"), receptionHandler.ComparePhoto)
 	inventory.Get("/bags", receptionHandler.ListBags)
+	inventory.Get("/bags/names", receptionHandler.ListBagNames)
 	inventory.Post("/bags/:id/movement", middleware.RequireRole("cajero", "gerente", "admin"), receptionHandler.BagMovement)
 
 	// Cuentas por pagar: gestión exclusiva de gerente y administración.

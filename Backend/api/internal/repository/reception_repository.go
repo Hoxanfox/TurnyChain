@@ -18,7 +18,8 @@ type ReceptionRepository interface {
 	List(limit, offset int) ([]domain.Reception, int, error)
 	SetStatus(id uuid.UUID, status string) error
 	Confirm(id uuid.UUID) error
-	ListBags(status, itemType string, limit, offset int) ([]domain.StockBag, int, error)
+	ListBags(status, itemType, itemName string, limit, offset int) ([]domain.StockBag, int, error)
+	ListBagItemNames() ([]string, error)
 	SetBagStatus(bagID uuid.UUID, status string, movement domain.StockMovement) error
 }
 
@@ -311,7 +312,7 @@ func (r *receptionRepository) Confirm(id uuid.UUID) error {
 	return tx.Commit()
 }
 
-func (r *receptionRepository) ListBags(status, itemType string, limit, offset int) ([]domain.StockBag, int, error) {
+func (r *receptionRepository) ListBags(status, itemType, itemName string, limit, offset int) ([]domain.StockBag, int, error) {
 	where := `WHERE 1=1`
 	args := []interface{}{}
 	argPos := 1
@@ -325,9 +326,15 @@ func (r *receptionRepository) ListBags(status, itemType string, limit, offset in
 		args = append(args, itemType)
 		argPos++
 	}
+	if itemName != "" {
+		// Filtro por producto/corte real (COSTILLA, PANCETA...), no por tipo.
+		where += fmt.Sprintf(` AND b.item_name = $%d`, argPos)
+		args = append(args, itemName)
+		argPos++
+	}
 
 	var total int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM stock_bags `+where, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM stock_bags b `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -356,6 +363,26 @@ func (r *receptionRepository) ListBags(status, itemType string, limit, offset in
 		list = append(list, bag)
 	}
 	return list, total, nil
+}
+
+// ListBagItemNames devuelve los productos/cortes distintos que hay en bodega
+// (para el filtro por producto del panel).
+func (r *receptionRepository) ListBagItemNames() ([]string, error) {
+	rows, err := r.db.Query(`SELECT DISTINCT item_name FROM stock_bags WHERE item_name <> '' ORDER BY item_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	names := make([]string, 0)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, nil
 }
 
 // SetBagStatus cambia el estado de una bolsa y registra el movimiento.

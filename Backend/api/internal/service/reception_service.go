@@ -17,7 +17,8 @@ type ReceptionService interface {
 	List(limit, offset int) ([]domain.Reception, int, error)
 	Confirm(id uuid.UUID) error
 	Cancel(id uuid.UUID) error
-	ListBags(status, itemType string, limit, offset int) ([]domain.StockBag, int, error)
+	ListBags(status, itemType, itemName string, limit, offset int) ([]domain.StockBag, int, error)
+	ListBagItemNames() ([]string, error)
 	BagMovement(bagID uuid.UUID, action, reason string, user *uuid.UUID) error
 }
 
@@ -166,11 +167,16 @@ func (s *receptionService) Cancel(id uuid.UUID) error {
 	return s.repo.SetStatus(id, domain.ReceptionStatusCancelled)
 }
 
-func (s *receptionService) ListBags(status, itemType string, limit, offset int) ([]domain.StockBag, int, error) {
+func (s *receptionService) ListBags(status, itemType, itemName string, limit, offset int) ([]domain.StockBag, int, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	return s.repo.ListBags(status, itemType, limit, offset)
+	return s.repo.ListBags(status, itemType, itemName, limit, offset)
+}
+
+// ListBagItemNames devuelve los productos/cortes distintos en bodega.
+func (s *receptionService) ListBagItemNames() ([]string, error) {
+	return s.repo.ListBagItemNames()
 }
 
 // BagMovement registra una salida/reserva/merma/devolución de una bolsa.

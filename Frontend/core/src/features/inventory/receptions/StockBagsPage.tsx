@@ -30,6 +30,8 @@ const StockBagsPage: React.FC = () => {
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState('available');
   const [typeFilter, setTypeFilter] = useState('');
+  const [nameFilter, setNameFilter] = useState('');
+  const [bagNames, setBagNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -41,6 +43,7 @@ const StockBagsPage: React.FC = () => {
       const result = await receptionsAPI.listBags(token, {
         status: statusFilter || undefined,
         item_type: typeFilter || undefined,
+        item_name: nameFilter || undefined,
       });
       setBags(result.data);
       setTotal(result.total);
@@ -51,10 +54,16 @@ const StockBagsPage: React.FC = () => {
     }
   };
 
+  // Productos/cortes distintos en bodega (para el filtro por producto).
+  useEffect(() => {
+    if (!token) return;
+    void receptionsAPI.listBagNames(token).then(setBagNames).catch(() => setBagNames([]));
+  }, [token]);
+
   useEffect(() => {
     void loadBags();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, statusFilter, typeFilter]);
+  }, [token, statusFilter, typeFilter, nameFilter]);
 
   const summary = useMemo(() => {
     const byType = new Map<string, { count: number; kg: number }>();
@@ -129,11 +138,21 @@ const StockBagsPage: React.FC = () => {
             </button>
           ))}
           <select
+            value={nameFilter}
+            onChange={(e) => setNameFilter(e.target.value)}
+            className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600"
+          >
+            <option value="">Todos los productos</option>
+            {bagNames.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+          <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600"
           >
-            <option value="">Todos los productos</option>
+            <option value="">Todos los tipos</option>
             {RECEPTION_ITEM_TYPES.map((t) => (
               <option key={t.value} value={t.value}>{t.label}</option>
             ))}
