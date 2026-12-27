@@ -35,11 +35,17 @@ const visionPrompt = `Eres un extractor de datos para una recepción de mercanc�
 Responde ÚNICAMENTE con un JSON válido, sin texto adicional y sin vallas de código, con exactamente esta forma:
 {"weighings":[{"item_name":"producto o corte","label":"descripción corta","weight_kg":12.4}],"supplier_name":"proveedor","temperature_c":4.5,"received_by_name":"nombre de quien firma o recibe","raw_text":"todo el texto legible de la foto"}
 
+Formato de pesajes de la foto (muy importante):
+- En las planillas impresas los PRODUCTOS van en las COLUMNAS de una tabla (por ejemplo: COSTILLA, PANCETA, BONDIOLA, FALDA) y cada FILA es un pesaje ("Pesaje 01", "Pesaje 02"...).
+- Cada valor pertenece al producto de SU COLUMNA y a la fila de su izquierda: item_name = producto de la columna, label = la fila ("Pesaje 01").
+- Las filas "TOTAL (kg)" y "BOLSAS" no son pesajes: nunca las incluyas.
+- Los pesos pueden ser números grandes (1000, 20000): inclúyelos tal cual, en kg. No descartes ningún valor por ser grande.
+
 Reglas:
 - weight_kg siempre en kilogramos: convierte gramos (g) y libras (lb) a kg.
 - Usa punto decimal en los números; no incluyas unidades dentro de weight_kg.
-- No inventes pesos: incluye solo números que sean claramente pesos (con "kg", en una pantalla de báscula, en un ticket de pesaje o junto a un producto).
-- Si un valor no es un peso (precios, fechas, teléfonos), no lo incluyas.
+- No inventes pesos: incluye solo números que sean claramente pesos (con "kg", en una pantalla de báscula, en un ticket de pesaje, en la tabla de pesajes o junto a un producto).
+- Si un valor no es un peso (precios, fechas, teléfonos, folios), no lo incluyas.
 - item_name: el producto/corte más cercano al peso; si no hay, deja la cadena vacía.
 - label: la fila o etiqueta del pesaje (por ejemplo "Pesaje 01"); si no hay, deja la cadena vacía.
 - supplier_name: el proveedor escrito en el formato ("Proveedor:"); vacío si no aparece.
@@ -329,7 +335,7 @@ func parseVisionJSON(content string) (*PhotoAnalysis, error) {
 		if value == 0 {
 			value = float64(w.Weight)
 		}
-		if value <= 0 || value > 500 {
+		if value <= 0 || value > maxWeighingKg {
 			continue
 		}
 		analysis.Weighings = append(analysis.Weighings, PhotoWeighing{

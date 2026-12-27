@@ -194,11 +194,21 @@ func (h *ReceptionHandler) ListBags(c *fiber.Ctx) error {
 		page = 1
 	}
 
-	list, total, err := h.service.ListBags(c.Query("status"), c.Query("item_type"), limit, (page-1)*limit)
+	list, total, err := h.service.ListBags(c.Query("status"), c.Query("item_type"), c.Query("item_name"), limit, (page-1)*limit)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not list bags"})
 	}
 	return c.JSON(fiber.Map{"data": list, "total": total, "page": page, "limit": limit})
+}
+
+// ListBagNames devuelve los productos/cortes distintos en bodega para el
+// filtro por producto del panel.
+func (h *ReceptionHandler) ListBagNames(c *fiber.Ctx) error {
+	names, err := h.service.ListBagItemNames()
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not list bag names"})
+	}
+	return c.JSON(fiber.Map{"data": names})
 }
 
 func (h *ReceptionHandler) BagMovement(c *fiber.Ctx) error {
