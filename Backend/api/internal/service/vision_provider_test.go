@@ -104,6 +104,50 @@ func TestParseVisionJSONInvalid(t *testing.T) {
 	}
 }
 
+func TestParseVisionJSONExtractsFormFields(t *testing.T) {
+	content := `{"weighings":[{"weight_kg":12.4}],"supplier_name":"Carnes del Valle","temperature_c":4.5,"received_by_name":"Juan Perez","raw_text":"Proveedor: Carnes del Valle"}`
+	analysis, err := parseVisionJSON(content)
+	if err != nil {
+		t.Fatalf("parseVisionJSON devolvió error: %v", err)
+	}
+	if analysis.SupplierName != "Carnes del Valle" {
+		t.Fatalf("proveedor = %q", analysis.SupplierName)
+	}
+	if analysis.TemperatureC == nil || *analysis.TemperatureC != 4.5 {
+		t.Fatalf("temperatura = %v, se esperaba 4.5", analysis.TemperatureC)
+	}
+	if analysis.ReceivedByName != "Juan Perez" {
+		t.Fatalf("recibido por = %q", analysis.ReceivedByName)
+	}
+}
+
+func TestFillFormFieldsFromOCRText(t *testing.T) {
+	analysis := &PhotoAnalysis{}
+	fillFormFields(analysis, "Proveedor: Carnes del Valle\nTemp.: 4,5\nFirma quien recibe: Juan Perez\n")
+
+	if analysis.SupplierName != "Carnes del Valle" {
+		t.Fatalf("proveedor = %q", analysis.SupplierName)
+	}
+	if analysis.TemperatureC == nil || *analysis.TemperatureC != 4.5 {
+		t.Fatalf("temperatura = %v, se esperaba 4.5", analysis.TemperatureC)
+	}
+	if analysis.ReceivedByName != "Juan Perez" {
+		t.Fatalf("recibido por = %q", analysis.ReceivedByName)
+	}
+}
+
+func TestFillFormFieldsIgnoresEmptyBlanks(t *testing.T) {
+	analysis := &PhotoAnalysis{}
+	fillFormFields(analysis, "Proveedor: ____________________\nTemp.: ______\nFirma quien recibe: ____________\n")
+
+	if analysis.SupplierName != "" || analysis.ReceivedByName != "" {
+		t.Fatalf("los campos sin llenar no deben rellenarse: %+v", analysis)
+	}
+	if analysis.TemperatureC != nil {
+		t.Fatalf("la temperatura sin llenar no debe tomarse: %v", *analysis.TemperatureC)
+	}
+}
+
 func TestMessageContent(t *testing.T) {
 	if got := messageContent([]byte(`"hola"`)); got != "hola" {
 		t.Fatalf("string content = %q", got)

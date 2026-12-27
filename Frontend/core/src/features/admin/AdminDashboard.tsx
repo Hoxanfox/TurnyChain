@@ -24,6 +24,7 @@ import AttendanceAdminManagement from './components/attendance/AttendanceAdminMa
 import DataExchangeButton from './components/shared/DataExchangeButton';
 import { clearBackendErrors } from './api/backendLogsSlice.ts';
 import type { RootState } from '../../app/store';
+import { useNavigate } from 'react-router-dom';
 import { FaCog, FaChartBar, FaUserTie } from 'react-icons/fa';
 
 type AdminTab = 'users' | 'employees' | 'attendance' | 'orders' | 'tables' | 'menu' | 'categories' | 'ingredients' | 'accompaniments' | 'stations' | 'printers' | 'backup' | 'settings' | 'monitoring';
@@ -39,6 +40,7 @@ const AdminDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
   const [showStatistics, setShowStatistics] = useState(false);
   const isDesktop = useIsDesktop();
+  const navigate = useNavigate();
 
   const users = useSelector((state: RootState) => state.users?.users || []);
   const menuItems = useSelector((state: RootState) => state.menu?.items || []);
@@ -92,7 +94,21 @@ const AdminDashboard: React.FC = () => {
                 Gestión central del sistema TurnyChain
               </p>
             </div>
-            <LogoutButton />
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => navigate('/inventory/receptions')}
+                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25 sm:text-sm"
+              >
+                📥 Recepción
+              </button>
+              <button
+                onClick={() => navigate('/inventory/bags')}
+                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25 sm:text-sm"
+              >
+                🏬 Bolsas
+              </button>
+              <LogoutButton />
+            </div>
           </div>
         </div>
       </header>

@@ -50,6 +50,11 @@ type PhotoAnalysis struct {
 	FallbackReason string `json:"fallback_reason,omitempty"`
 	// Cached marca las lecturas repetidas: la misma foto no se paga dos veces.
 	Cached bool `json:"cached,omitempty"`
+	// Campos del formato leídos de la foto: proveedor, temperatura y el
+	// nombre de quien firma/recibe (aunque sea manuscrito).
+	SupplierName   string   `json:"supplier_name,omitempty"`
+	TemperatureC   *float64 `json:"temperature_c,omitempty"`
+	ReceivedByName string   `json:"received_by_name,omitempty"`
 }
 
 // VisionService lee fotos con el modelo de visión LOCAL (microservicio OCR).
@@ -291,6 +296,7 @@ func (s *visionService) analyzeWithOCRService(filename string, image []byte) (*P
 		analysis = extractWeighings(payload.Text, payload.Lines)
 	}
 	analysis.ReceptionID = extractReceptionID(payload.QRCode)
+	fillFormFields(analysis, payload.Text)
 	if analysis.VisionModelUsed {
 		analysis.Engine = "ollama-local"
 	} else {
@@ -631,4 +637,47 @@ func parseWeight(raw string) (float64, error) {
 		s = strings.Replace(s, ",", ".", 1)
 	}
 	return strconv.ParseFloat(s, 64)
+}
+
+// Campos del formato impreso en el texto reconocido (Proveedor:, Temp.:,
+// Firma quien recibe:...).
+var (
+	supplierFieldRegex = regexp.MustCompile(`(?i)proveedor\s*:?\s*([^\n·|]{2,60})`)
+	tempFieldRegex     = regexp.MustCompile(`(?i)temp(?:eratura)?\.?\s*:?\s*(-?\d{1,2}(?:[.,]\d{1,2})?)`)
+	receivedFieldRegex = regexp.MustCompile(`(?i)(?:firma(?:\s+quien\s+recibe)?|recibido\s+por)\s*:?\s*([^\n·|]{2,60})`)
+)
+
+// cleanFieldValue limpia rayas/guiones de relleno del formato impreso: un
+// campo sin llenar no aporta nada.
+func cleanFieldValue(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.Trim(s, " _.-:;·|")
+	s = strings.TrimSpace(s)
+	if strings.Trim(s, "_- .") == "" {
+		return ""
+	}
+	return s
+}
+
+// fillFormFields completa proveedor, temperatura y firma desde el texto
+// reconocido. Solo rellena campos vacíos: si el modelo ya los trajo
+// estructurados, esos tienen prioridad.
+func fillFormFields(analysis *PhotoAnalysis, text string) {
+	if analysis.SupplierName == "" {
+		if m := supplierFieldRegex.FindStringSubmatch(text); len(m) == 2 {
+			analysis.SupplierName = cleanFieldValue(m[1])
+		}
+	}
+	if analysis.TemperatureC == nil {
+		if m := tempFieldRegex.FindStringSubmatch(text); len(m) == 2 {
+			if v, err := parseWeight(m[1]); err == nil {
+				analysis.TemperatureC = &v
+			}
+		}
+	}
+	if analysis.ReceivedByName == "" {
+		if m := receivedFieldRegex.FindStringSubmatch(text); len(m) == 2 {
+			analysis.ReceivedByName = cleanFieldValue(m[1])
+		}
+	}
 }

@@ -50,6 +50,12 @@ export interface PhotoAnalysis {
   fallback_reason?: string;
   /** true si la lectura salió del caché (la misma foto no se paga dos veces). */
   cached?: boolean;
+  /** Proveedor leído del formato ("Proveedor:"). */
+  supplier_name?: string;
+  /** Temperatura en °C leída del formato ("Temp.:"). */
+  temperature_c?: number | null;
+  /** Nombre de quien firma/recibe ("Firma quien recibe:"), aunque esté a mano. */
+  received_by_name?: string;
 }
 
 /** Resultado de un motor en la comparación de la Fase 2 (Admin). */
